@@ -1,10 +1,10 @@
 // Every write to the books goes through here: the bill screen, WhatsApp and the AI all share these rules.
 import { one, q, run, tx } from './db'
-import { nowTs, today } from './format'
+import { lineAmount, nowTs, qtyProblem, r3, today } from './format'
 import { receivables } from './metrics'
 import { isFamily, type User } from './session'
 import { OpError, audit } from './errors'
-import { assertOpen, postReceipt, postSale, unpost } from './books'
+import { assertOpen, gstSplit, postReceipt, postSale, unpost } from './books'
 
 export { OpError, audit }
 
@@ -20,7 +20,6 @@ export type SaleInput = {
 export async function recordSale(u: User, input: SaleInput) {
   assertBranch(u, input.branchId)
   if (!input.lines.length) throw new OpError('Add at least one item.')
-  if (input.lines.some((l) => !Number.isInteger(l.qty) || l.qty <= 0)) throw new OpError('Quantities must be whole numbers above zero.')
   if (input.mode === 'credit' && !input.customerId) throw new OpError('Udhaar needs a customer.')
   const branch = await one<any>('SELECT id, name, code FROM branches WHERE id=? AND org_id=?', [input.branchId, u.org_id])
   if (!branch) throw new OpError('Unknown branch.')
@@ -28,18 +27,25 @@ export async function recordSale(u: User, input: SaleInput) {
   const items = await q<any>(
     `SELECT i.*, COALESCE(st.qty,0) stock FROM items i LEFT JOIN stock st ON st.item_id=i.id AND st.branch_id=?
      WHERE i.org_id=? AND i.id IN (${input.lines.map(() => '?').join(',')})`, [input.branchId, u.org_id, ...input.lines.map((l) => l.itemId)])
-  let total = 0, tax = 0, cost = 0
+  let total = 0, cost = 0
+  const byRate = new Map<number, number>()
   const lines = input.lines.map((l) => {
     const it = items.find((i) => i.id === l.itemId)
     if (!it) throw new OpError('Unknown item.')
+    const bad = qtyProblem(it, l.qty)
+    if (bad) throw new OpError(bad)
     if (it.stock < l.qty) throw new OpError(`Only ${it.stock} ${it.unit} of ${it.name} left at ${branch.name}.`)
     // only family and managers may change the price on a bill
     const price = l.price && u.role !== 'staff' ? l.price : it.price
-    total += price * l.qty
-    tax += Math.round((price * l.qty * it.gst_rate) / (100 + it.gst_rate))
-    cost += it.cost * l.qty
-    return { ...l, price, cost: it.cost, name: it.name, unit: it.unit, left: it.stock - l.qty }
+    const amount = lineAmount(l.qty, price)
+    total += amount
+    byRate.set(it.gst_rate, (byRate.get(it.gst_rate) ?? 0) + amount)
+    cost += lineAmount(l.qty, it.cost)
+    return { ...l, price, cost: it.cost, name: it.name, unit: it.unit, left: r3(it.stock - l.qty) }
   })
+
+  // split per rate, exactly as the voucher does, so the printed tax and the books agree to the rupee
+  const tax = [...byRate].reduce((s, [r, amt]) => s + amt - gstSplit(amt, r, false).taxable, 0)
 
   let customer: any = null
   if (input.customerId) {
@@ -69,7 +75,7 @@ export async function recordSale(u: User, input: SaleInput) {
       [u.org_id, input.branchId, input.customerId ?? null, u.id, day, nowTs(), invoice, total, tax, cost, input.mode, input.source ?? 'pos'], t)
     for (const l of lines) {
       await run('INSERT INTO sale_items (sale_id, item_id, qty, price, cost) VALUES (?,?,?,?,?)', [saleId, l.itemId, l.qty, l.price, l.cost], t)
-      await run('UPDATE stock SET qty = qty - ? WHERE item_id=? AND branch_id=?', [l.qty, l.itemId, input.branchId], t)
+      await run('UPDATE stock SET qty = ROUND(qty - ?, 3) WHERE item_id=? AND branch_id=?', [l.qty, l.itemId, input.branchId], t)
       await run('INSERT INTO stock_moves (org_id, item_id, branch_id, day, type, qty, ref, user_id) VALUES (?,?,?,?,?,?,?,?)',
         [u.org_id, l.itemId, input.branchId, day, 'sale', -l.qty, invoice, u.id], t)
     }
@@ -89,7 +95,7 @@ export async function undoSale(u: User, saleId: number) {
   await tx(async (t) => {
     await unpost(t, 'sale_id', saleId) // refuses if the bill's day is in a signed-off period
     for (const l of await q<any>('SELECT * FROM sale_items WHERE sale_id=?', [saleId], t)) {
-      await run('UPDATE stock SET qty = qty + ? WHERE item_id=? AND branch_id=?', [l.qty, l.item_id, s.branch_id], t)
+      await run('UPDATE stock SET qty = ROUND(qty + ?, 3) WHERE item_id=? AND branch_id=?', [l.qty, l.item_id, s.branch_id], t)
       await run('INSERT INTO stock_moves (org_id, item_id, branch_id, day, type, qty, ref, user_id) VALUES (?,?,?,?,?,?,?,?)',
         [u.org_id, l.item_id, s.branch_id, today(), 'adjust', l.qty, `Undo ${s.invoice_no}`, u.id], t)
     }
@@ -119,13 +125,14 @@ export async function recordPayment(u: User, customerId: number, amount: number,
 /** Positive qty adds stock (a purchase), negative removes it (damage, correction). */
 export async function adjustStock(u: User, itemId: number, branchId: number, qty: number, type: 'purchase' | 'adjust', ref: string) {
   assertBranch(u, branchId)
-  if (!Number.isInteger(qty) || qty === 0) throw new OpError('Enter a whole quantity.')
   if (u.role === 'ca' || (type === 'adjust' && u.role === 'staff')) throw new OpError('Stock corrections need a manager.')
   const it = await one<any>('SELECT name, unit FROM items WHERE id=? AND org_id=?', [itemId, u.org_id])
   if (!it) throw new OpError('Unknown item.')
+  const bad = qtyProblem(it, Math.abs(qty))
+  if (bad) throw new OpError(bad)
   await tx(async (t) => {
     await run('INSERT INTO stock (item_id, branch_id, qty) VALUES (?,?,0) ON CONFLICT DO NOTHING', [itemId, branchId], t)
-    const left = (await one<any>('SELECT qty FROM stock WHERE item_id=? AND branch_id=?', [itemId, branchId], t))!.qty + qty
+    const left = r3((await one<any>('SELECT qty FROM stock WHERE item_id=? AND branch_id=?', [itemId, branchId], t))!.qty + qty)
     if (left < 0) throw new OpError('That would take stock below zero.')
     await run('UPDATE stock SET qty=? WHERE item_id=? AND branch_id=?', [left, itemId, branchId], t)
     await run('INSERT INTO stock_moves (org_id, item_id, branch_id, day, type, qty, ref, user_id) VALUES (?,?,?,?,?,?,?,?)',

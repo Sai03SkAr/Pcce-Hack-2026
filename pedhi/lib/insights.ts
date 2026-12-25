@@ -27,9 +27,9 @@ export async function computeInsights(orgId: number): Promise<Insight[]> {
     if (r.status !== 'out' && r.status !== 'low') continue
     const donor = stock.filter((x) => x.item_id === r.item_id && x.branch_id !== r.branch_id && (x.cover_days ?? 0) > 30)
       .sort((a, b) => b.cover_days! - a.cover_days!)[0]
-    const need = Math.ceil(r.avg_daily * 7) - r.qty // a week of cover: enough to bridge until the next purchase
+    const need = Math.ceil(r.avg_daily * 7 - r.qty) // a week of cover: enough to bridge until the next purchase
     const spare = donor ? Math.floor(donor.qty - donor.avg_daily * 20) : 0
-    const qty = donor ? Math.min(need, spare) : Math.ceil(r.avg_daily * (r.lead_days + 14)) - r.qty
+    const qty = donor ? Math.min(need, spare) : Math.ceil(r.avg_daily * (r.lead_days + 14) - r.qty)
     if (qty <= 0) continue
     const perDay = Math.round(r.avg_daily * r.price)
     const action: Action = donor
@@ -63,8 +63,8 @@ export async function computeInsights(orgId: number): Promise<Insight[]> {
     const p = base ? Math.round(((actual - base) / base) * 100) : 0
     if (p > -15) continue
     const drivers = await q<any>(
-      `SELECT i.id, i.name, SUM(CASE WHEN x.day >= ? THEN si.qty*si.price ELSE 0 END) cur,
-         SUM(CASE WHEN x.day < ? THEN si.qty*si.price ELSE 0 END)/4.0 prev
+      `SELECT i.id, i.name, SUM(CASE WHEN x.day >= ? THEN ROUND(si.qty*si.price) ELSE 0 END) cur,
+         SUM(CASE WHEN x.day < ? THEN ROUND(si.qty*si.price) ELSE 0 END)/4.0 prev
        FROM sale_items si JOIN sales x ON x.id=si.sale_id JOIN items i ON i.id=si.item_id
        WHERE x.branch_id=? AND (${windows.map(() => 'x.day BETWEEN ? AND ?').join(' OR ')})
        GROUP BY i.id ORDER BY prev-cur DESC LIMIT 2`, [days[3], days[3], b.id, ...windows.flat()])
@@ -134,7 +134,7 @@ export async function computeInsights(orgId: number): Promise<Insight[]> {
 
   // Margin leak: sold below landed cost this week
   const leaks = await q<any>(
-    `SELECT x.branch_id, b.name branch, u.name user, i.name item, COUNT(DISTINCT x.id) bills, SUM(si.qty*(si.cost-si.price)) loss
+    `SELECT x.branch_id, b.name branch, u.name user, i.name item, COUNT(DISTINCT x.id) bills, SUM(ROUND(si.qty*si.cost)-ROUND(si.qty*si.price)) loss
      FROM sale_items si JOIN sales x ON x.id=si.sale_id JOIN items i ON i.id=si.item_id JOIN branches b ON b.id=x.branch_id
      LEFT JOIN users u ON u.id=x.user_id
      WHERE x.org_id=? AND x.day >= ? AND si.price < si.cost GROUP BY x.branch_id, x.user_id, i.id`, [orgId, addDays(T, -7)])
@@ -192,7 +192,7 @@ export async function computeInsights(orgId: number): Promise<Insight[]> {
   })
   else {
     const g = (await q<any>(
-      `SELECT i.name, SUM(CASE WHEN x.day >= ? THEN si.qty*si.price ELSE 0 END) cur, SUM(CASE WHEN x.day < ? THEN si.qty*si.price ELSE 0 END) prev
+      `SELECT i.name, SUM(CASE WHEN x.day >= ? THEN ROUND(si.qty*si.price) ELSE 0 END) cur, SUM(CASE WHEN x.day < ? THEN ROUND(si.qty*si.price) ELSE 0 END) prev
        FROM sale_items si JOIN sales x ON x.id=si.sale_id JOIN items i ON i.id=si.item_id
        WHERE x.org_id=? AND x.day >= ? AND x.day < ? GROUP BY i.id HAVING prev > 20000 ORDER BY cur*1.0/prev DESC LIMIT 1`,
       [addDays(T, -14), addDays(T, -14), orgId, addDays(T, -28), T]))[0]

@@ -762,3 +762,58 @@ test('backup: a business restores its own file on its own server, books and all'
   assert.ok((await trialBalance(1, today())) !== undefined)
   assert.equal((await one<any>('SELECT COALESCE(SUM(amount),0) d FROM voucher_lines'))!.d, 0, 'the restored books balance')
 })
+
+test('loose goods: 1.5 kg and ₹42.50 bill, return and report to the exact rupee; bags stay whole', async () => {
+  const { createBusiness } = await import('../lib/onboard')
+  const B = await import('../lib/books')
+  const { adjustStock } = await import('../lib/ops')
+  const { gstSummary, trialBalance } = await import('../lib/reports')
+  const { topItems } = await import('../lib/metrics')
+  const { orgId, userId } = await createBusiness({ kind: 'kirana', name: 'Loose Kirana', owner: 'Nita Shah', phone: '9823077777', password: 'secret1', state: 'Gujarat', branches: ['Main'], starter: true })
+  const nita = (await userById(userId))!
+  const branchId = (await one<any>('SELECT id FROM branches WHERE org_id=?', [orgId]))!.id
+  const id = async (n: string) => (await one<any>('SELECT id FROM items WHERE org_id=? AND name LIKE ?', [orgId, n + '%']))!.id
+  const sugar = await id('Sugar'), atta = await id('Atta')
+  const qty = async (i: number) => (await one<any>('SELECT qty FROM stock WHERE item_id=? AND branch_id=?', [i, branchId]))!.qty
+  await B.editItem(nita, sugar, { price: 42.5, cost: 38.25, gstRate: 5 })
+  await adjustStock(nita, sugar, branchId, 10, 'adjust', 'count'); await adjustStock(nita, atta, branchId, 5, 'adjust', 'count')
+
+  // 1.5 × 42.50 = 63.75 → ₹64; ten sales of 0.1 kg leave no crumbs of rounding in the stock
+  const s = await recordSale(nita, { branchId, mode: 'cash', lines: [{ itemId: sugar, qty: 1.5 }] })
+  assert.equal(s.total, 64)
+  for (let i = 0; i < 10; i++) await recordSale(nita, { branchId, mode: 'cash', lines: [{ itemId: sugar, qty: 0.1 }] })
+  assert.equal(await qty(sugar), 7.5)
+  await assert.rejects(recordSale(nita, { branchId, mode: 'cash', lines: [{ itemId: atta, qty: 1.5 }] }), /sold by the bag/)
+  await assert.rejects(recordSale(nita, { branchId, mode: 'cash', lines: [{ itemId: sugar, qty: 1.23456 }] }), /3 decimals/)
+
+  await B.returnSale(nita, s.id, [{ itemId: sugar, qty: 0.5 }], 'cash')
+  assert.equal(await qty(sugar), 8)
+  await assert.rejects(B.returnSale(nita, s.id, [{ itemId: sugar, qty: 1.25 }], 'cash'), /Only 1 kg/)
+  const sup = await B.addSupplier(nita, { name: 'Sugar Mill' })
+  await B.recordPurchase(nita, { branchId, supplierId: sup, mode: 'credit', lines: [{ itemId: sugar, qty: 25.25, rate: 38.4 }] })
+  assert.equal(await qty(sugar), 33.25)
+
+  const g = await gstSummary(orgId, today().slice(0, 7))
+  const sales = -(await one<any>(`SELECT SUM(vl.amount) a FROM voucher_lines vl JOIN vouchers v ON v.id=vl.voucher_id JOIN ledgers l ON l.id=vl.ledger_id WHERE v.org_id=? AND l.grp='Sales Accounts'`, [orgId]))!.a
+  assert.equal(g.totals.taxable, sales, 'the GST summary matches the books')
+  const inv = (await one<any>('SELECT total, tax FROM sales WHERE id=?', [s.id]))!
+  const booked = -(await one<any>(`SELECT SUM(vl.amount) a FROM voucher_lines vl JOIN vouchers v ON v.id=vl.voucher_id JOIN ledgers l ON l.id=vl.ledger_id WHERE v.sale_id=? AND l.grp='Duties & Taxes'`, [s.id]))!.a
+  assert.equal(inv.tax, booked, 'tax on the printed bill is the tax in the books')
+  assert.equal((await one<any>('SELECT ABS(SUM(vl.amount)) d FROM voucher_lines vl JOIN vouchers v ON v.id=vl.voucher_id WHERE v.org_id=?', [orgId]))!.d, 0)
+  assert.equal((await topItems({ orgId }, today(), today()))[0].qty, 2.5)
+  assert.ok(await trialBalance(orgId, today()))
+  assert.equal((await one<any>('SELECT ROUND(SUM(qty),3) q FROM stock_moves WHERE item_id=?', [sugar]))!.q, 33.25, 'stock equals its movements')
+
+  const cat = await loadCatalogue(orgId)
+  const read = (t: string) => { const p = parseMessage(t, cat); return p.lines.map((l) => [l.itemId, l.qty]) }
+  assert.deepEqual(read('dedh kilo sugar cash'), [[sugar, 1.5]])
+  assert.deepEqual(read('500 gram cheeni aur 2 bag atta'), [[sugar, 0.5], [atta, 2]])
+  assert.deepEqual(read('sugar 2.25 kg'), [[sugar, 2.25]])
+  const bill = await handleInbound(nita, 'dhai kilo sugar cash')
+  assert.match(bill.reply, /2\.5 kg Sugar/); assert.match(bill.reply, /Total ₹106/)
+})
+
+test('demo: the story is the same on any date', async () => {
+  const mapusa = (await computeInsights(1)).find((i) => i.key === 'sales:2')
+  assert.match(mapusa!.title_en, /down 29%/)
+})

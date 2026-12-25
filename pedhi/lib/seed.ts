@@ -185,6 +185,8 @@ export async function seed() {
     if (mode === 'cash') cashByDay.set(`${branchId}:${day}`, (cashByDay.get(`${branchId}:${day}`) ?? 0) + total)
   }
 
+  // The story is written for 14 Nov 2026 and moved to today, so every number in it is the same on any date.
+  const asOf = (d: number) => addDays('2026-11-14', d - N)
   const WD = [0.4, 1.05, 1, 1, 1, 1.05, 1.2]
   const festive = (day: string, branchId: number) =>
     day === '2026-11-06' ? (branchId === 1 ? 2.3 : 1.5) : day >= '2026-11-02' && day <= '2026-11-07' ? 1.3 : 1
@@ -193,7 +195,7 @@ export async function seed() {
     const day = addDays(day0, d)
     for (const b of BRANCHES) {
       const oos = b.id === 2 && d >= N - 4 // story 1: Mapusa has run out of its best seller
-      let f = WD[weekday(day)] * festive(day, b.id) * (0.88 + r() * 0.24)
+      let f = WD[weekday(asOf(d))] * festive(asOf(d), b.id) * (0.88 + r() * 0.24)
       if (d === N) f *= todayFrac
       if (oos) f *= 0.86
       const nb = Math.round(b.bills * f)

@@ -1,5 +1,6 @@
 // Turning a typed or spoken message into items, quantities, a customer and a payment mode, without a model.
 import { q } from './db'
+import { r3 } from './format'
 
 export type Named = { id: number; name: string; aliases: string }
 export type Catalogue = { items: (Named & { unit: string; price: number })[]; customers: (Named & { branch_id: number })[]; suppliers?: Named[] }
@@ -33,7 +34,14 @@ function findAll<T extends Named>(text: string, rows: T[]) {
   return { hits: hits.sort((a, b) => a.index - b.index), text }
 }
 
-const UNIT = '(?:bori|bags?|pcs?|pieces?|nos|kg|box(?:es)?|dabba|rods?|buckets?|coils?|brass|pairs?|packets?|x)'
+const UNIT = '(?:bori|bags?|pcs?|pieces?|nos|kgs?|kilo|grams?|gms?|lit(?:re|er)s?|ltrs?|ml|met(?:re|er)s?|mtrs?|feet|ft|dozen|box(?:es)?|cartons?|strips?|bottles?|sheets?|dabba|rods?|buckets?|coils?|brass|pairs?|packets?|x)'
+const NUM = '(\\d+(?:\\.\\d+)?)'
+// "dedh kilo chini": the everyday words for part quantities, read only when a measure follows
+const PART: Record<string, string> = { paav: '0.25', pav: '0.25', aadha: '0.5', adha: '0.5', half: '0.5', pauna: '0.75', sava: '1.25', sawa: '1.25', dedh: '1.5', dhai: '2.5', dhaai: '2.5' }
+const parts = (s: string) => s.replace(new RegExp(`\\b(${Object.keys(PART).join('|')})(?=\\s+(?:kgs?|kilo|lit(?:re|er)|ltr|met(?:re|er)|mtr|dozen|quintal|feet|ft)\\b)`, 'g'), (w) => PART[w])
+/** 500 gram of something sold by the kg is 0.5. */
+const inUnit = (qty: number, said: string | undefined, unit: string) =>
+  r3(/^(grams?|gms?)$/.test(said ?? '') && /^(kgs?|kilo)$/i.test(unit) || said === 'ml' && /^(l|lt|ltrs?|lit(re|er)s?)$/i.test(unit) ? qty / 1000 : qty)
 
 export type Parsed = {
   intent: 'sale' | 'payment' | 'stock_in' | 'other'
@@ -60,10 +68,13 @@ export function parseExpiry(text: string): string | null {
 }
 
 export function parseMessage(raw: string, cat: Catalogue): Parsed {
-  let text = norm(raw)
-  const cust = findAll(text, cat.customers)
+  let text = parts(norm(raw))
+  // A supplier called "Sugar Mill" must not claim the word "sugar": a short name that is also an item's stays the item's.
+  const goods = new Set(cat.items.flatMap((i) => i.aliases.split(',').map((x) => x.trim())))
+  const own = <T extends Named>(rows: T[]) => rows.map((r) => ({ ...r, aliases: r.aliases.split(',').filter((x) => !goods.has(x.trim())).join(',') }))
+  const cust = findAll(text, own(cat.customers))
   text = cust.text
-  const sups = findAll(text, cat.suppliers ?? []) // "from Goa Cement Agencies" must not read as cement
+  const sups = findAll(text, own(cat.suppliers ?? [])) // "from Goa Cement Agencies" must not read as cement
   text = sups.text
   const named = text
   const found = findAll(text, cat.items)
@@ -72,18 +83,18 @@ export function parseMessage(raw: string, cat: Catalogue): Parsed {
   // "10 bag dalmia cement": a word we don't know right before a short name like "cement" is a different brand, not ACC.
   const brands: { name: string; qty: number; unit: string }[] = []
   const lines = found.hits.flatMap((h) => {
-    const brand = new RegExp(`(?:^|\\s)(\\d+)\\s*(${UNIT})?\\s+(?!${UNIT}\\b)([a-z]{3,}(?: [a-z]{3,})?)\\s*$`).exec(text.slice(0, h.index))
+    const brand = new RegExp(`(?:^|\\s)${NUM}\\s*(${UNIT})?\\s+(?!${UNIT}\\b)([a-z]{3,}(?: [a-z]{3,})?)\\s*$`).exec(text.slice(0, h.index))
     if (brand && !/\b(wala|wali|aur|and|more|aaya|ka|ki|ke|of)\b/.test(brand[3])) {
       brands.push({ qty: +brand[1], unit: (brand[2] ?? h.row.unit).replace(/^bori$/, 'bag').replace(/s$/, ''), name: `${brand[3]} ${named.slice(h.index, h.index + h.length)}` })
       text = blank(text, brand.index, h.index + h.length - brand.index)
       return []
     }
     // quantity sits just before the item ("10 bori acc cement") or just after it ("acc cement 10")
-    const before = new RegExp(`(\\d+)\\s*${UNIT}?\\s*$`).exec(text.slice(0, h.index))
-    const after = new RegExp(`^\\s*(?:x\\s*)?(\\d+)(?![\\d.]|\\s*(?:mm|rs|rupay|rupee))`).exec(text.slice(h.index + h.length))
+    const before = new RegExp(`${NUM}\\s*(${UNIT})?\\s*$`).exec(text.slice(0, h.index))
+    const after = new RegExp(`^\\s*(?:x\\s*)?${NUM}(?![\\d.]|\\s*(?:mm|rs|rupay|rupee))\\s*(${UNIT}\\b)?`).exec(text.slice(h.index + h.length))
     let qty = 1
-    if (before) { qty = +before[1]; text = blank(text, before.index, before[1].length) }
-    else if (after) { qty = +after[1]; const i = h.index + h.length + after[0].indexOf(after[1]); text = blank(text, i, after[1].length) }
+    if (before) { qty = inUnit(+before[1], before[2], h.row.unit); text = blank(text, before.index, before[1].length) }
+    else if (after) { qty = inUnit(+after[1], after[2], h.row.unit); const i = h.index + h.length + after[0].indexOf(after[1]); text = blank(text, i, after[1].length) }
     return [{ itemId: h.row.id, name: h.row.name, unit: h.row.unit, qty }]
   })
 
@@ -96,7 +107,7 @@ export function parseMessage(raw: string, cat: Catalogue): Parsed {
   const customerId = cust.hits[0]?.row.id ?? null
 
   // What is left after every known name is blanked: "<qty> <unit> <words>" is goods we don't stock yet.
-  const unknown = [...brands, ...[...text.matchAll(new RegExp(`(?:^|\\s)(\\d+)\\s*(${UNIT})\\s+([a-z][a-z0-9 ]{2,40}?)${STOP}`, 'g'))]
+  const unknown = [...brands, ...[...text.matchAll(new RegExp(`(?:^|\\s)${NUM}\\s*(${UNIT})\\s+([a-z][a-z0-9 ]{2,40}?)${STOP}`, 'g'))]
     .map((m) => ({ qty: +m[1], unit: m[2].replace(/^bori$/, 'bag').replace(/s$/, ''), name: m[3].trim() }))
     .filter((u) => u.name.length > 2 && !/^(ka|ki|ke|ko|wala|wali)$/.test(u.name))]
   const sup = sups.hits[0]?.row.id ?? null

@@ -1,7 +1,7 @@
 'use client'
 import { useState, useTransition } from 'react'
 import { saveItem } from '@/app/actions'
-import { rupees } from '@/lib/format'
+import { decimal } from '@/lib/format'
 import type { StockRow } from '@/lib/metrics'
 import { RATES } from './NewItem'
 
@@ -13,7 +13,7 @@ export function EditItem({ row }: { row: StockRow }) {
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value })
   return (
     <form className="mt-4 space-y-3" onSubmit={(e) => { e.preventDefault(); start(async () => {
-      const r = await saveItem(row.item_id, { price: rupees(f.price), cost: rupees(f.cost), gstRate: +f.gst, hsn: f.hsn, aliases: f.aliases })
+      const r = await saveItem(row.item_id, { price: decimal(f.price, 2), cost: decimal(f.cost, 2), gstRate: +f.gst, hsn: f.hsn, aliases: f.aliases })
       setMsg({ ok: r.ok, text: r.ok ? r.message! : r.error })
     }) }}>
       <div className="grid grid-cols-2 gap-2">

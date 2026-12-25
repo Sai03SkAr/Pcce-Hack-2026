@@ -1,6 +1,6 @@
 // Tally's reports, computed from voucher lines. Stock is valued at item cost excluding GST (the GST is input credit).
 import { one, q } from './db'
-import { addDays } from './format'
+import { addDays, r3 } from './format'
 import { GROUPS, gstSplit } from './books'
 
 export const booksFrom = async (orgId: number) => (await one<any>('SELECT books_from FROM orgs WHERE id=?', [orgId]))?.books_from as string
@@ -109,7 +109,7 @@ export async function ledgerStatement(orgId: number, ledgerId: number, from: str
 export async function gstSummary(orgId: number, month: string) {
   const from = `${month}-01`, to = addDays(addDays(from, 32).slice(0, 8) + '01', -1)
   const lines = await q<any>(
-    `SELECT s.id, s.invoice_no, s.day, s.customer_id, c.name, c.gstin, c.state, o.state ostate, i.gst_rate rate, i.hsn, i.unit, si.qty, si.qty*si.price amount
+    `SELECT s.id, s.invoice_no, s.day, s.customer_id, c.name, c.gstin, c.state, o.state ostate, i.gst_rate rate, i.hsn, i.unit, si.qty, ROUND(si.qty*si.price) amount
      FROM sales s JOIN sale_items si ON si.sale_id=s.id JOIN items i ON i.id=si.item_id JOIN orgs o ON o.id=s.org_id LEFT JOIN customers c ON c.id=s.customer_id
      WHERE s.org_id=? AND s.day BETWEEN ? AND ?`, [orgId, from, to])
   // invoice × rate is how the vouchers split GST, so the totals here match the books exactly
@@ -124,7 +124,7 @@ export async function gstSummary(orgId: number, month: string) {
   // Goods returned this month (credit notes): split like the voucher did, then subtract
   const neg = (x: { taxable: number; cgst: number; sgst: number; igst: number }) => ({ taxable: -x.taxable, cgst: -x.cgst, sgst: -x.sgst, igst: -x.igst })
   const rlines = await q<any>(
-    `SELECT r.id rid, s.invoice_no, r.day, c.name, c.gstin, c.state, o.state ostate, i.gst_rate rate, i.hsn, i.unit, ri.qty, ri.qty*ri.price amount
+    `SELECT r.id rid, s.invoice_no, r.day, c.name, c.gstin, c.state, o.state ostate, i.gst_rate rate, i.hsn, i.unit, ri.qty, ROUND(ri.qty*ri.price) amount
      FROM returns r JOIN return_items ri ON ri.return_id=r.id JOIN sales s ON s.id=r.sale_id JOIN items i ON i.id=ri.item_id JOIN orgs o ON o.id=r.org_id
      LEFT JOIN customers c ON c.id=s.customer_id WHERE r.org_id=? AND r.kind='sale' AND r.day BETWEEN ? AND ?`, [orgId, from, to])
   const rinv = new Map<string, any>()
@@ -148,13 +148,13 @@ export async function gstSummary(orgId: number, month: string) {
     const k = `${l.hsn}:${l.rate}`
     const s = gstSplit(l.amount, l.rate, !!l.state && l.state !== l.ostate)
     const e = hsnMap.get(k) ?? { hsn: l.hsn, rate: l.rate, unit: l.unit, qty: 0, ...zero }
-    hsnMap.set(k, { ...e, qty: e.qty + l.qty, ...add(e, s) })
+    hsnMap.set(k, { ...e, qty: r3(e.qty + l.qty), ...add(e, s) })
   }
   for (const l of rlines) {
     const k = `${l.hsn}:${l.rate}`
     const s = neg(gstSplit(l.amount, l.rate, !!l.state && l.state !== l.ostate))
     const e = hsnMap.get(k) ?? { hsn: l.hsn, rate: l.rate, unit: l.unit, qty: 0, ...zero }
-    hsnMap.set(k, { ...e, qty: e.qty - l.qty, ...add(e, s) })
+    hsnMap.set(k, { ...e, qty: r3(e.qty - l.qty), ...add(e, s) })
   }
 
   const led = await ledgerBalances(orgId, from, to)

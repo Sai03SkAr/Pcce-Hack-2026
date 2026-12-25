@@ -17,8 +17,8 @@ export async function salesSummary(s: Scope, from: string, to: string) {
     `SELECT COALESCE(SUM(amount),0) collected FROM payments s WHERE s.org_id=? AND s.day BETWEEN ? AND ?${bf(s)}`, [s.orgId, from, to])
   // Goods brought back in the period come off sales and cost
   const ret = (await one<any>(
-    `SELECT COALESCE(SUM(ri.qty*ri.price),0) total,
-       COALESCE(SUM(ri.qty*(SELECT si.cost FROM sale_items si WHERE si.sale_id=s.sale_id AND si.item_id=ri.item_id LIMIT 1)),0) cost
+    `SELECT COALESCE(SUM(ROUND(ri.qty*ri.price)),0) total,
+       COALESCE(SUM(ROUND(ri.qty*(SELECT si.cost FROM sale_items si WHERE si.sale_id=s.sale_id AND si.item_id=ri.item_id LIMIT 1))),0) cost
      FROM returns s JOIN return_items ri ON ri.return_id=s.id WHERE s.org_id=? AND s.kind='sale' AND s.day BETWEEN ? AND ?${bf(s)}`, [s.orgId, from, to]))!
   r.revenue -= ret.total; r.cost -= ret.cost
   const margin = r.revenue - r.cost
@@ -54,7 +54,7 @@ export async function branchComparison(orgId: number, from: string, to: string) 
 
 export const topItems = (s: Scope, from: string, to: string, limit = 8, by: 'revenue' | 'qty' | 'margin' = 'revenue') =>
   q<{ item_id: number; name: string; unit: string; qty: number; revenue: number; margin: number }>(
-    `SELECT i.id item_id, i.name, i.unit, SUM(si.qty) qty, SUM(si.qty*si.price) revenue, SUM(si.qty*(si.price-si.cost)) margin
+    `SELECT i.id item_id, i.name, i.unit, ROUND(SUM(si.qty),3) qty, SUM(ROUND(si.qty*si.price)) revenue, SUM(ROUND(si.qty*si.price)-ROUND(si.qty*si.cost)) margin
      FROM sale_items si JOIN sales s ON s.id=si.sale_id JOIN items i ON i.id=si.item_id
      WHERE s.org_id=? AND s.day BETWEEN ? AND ?${bf(s)} GROUP BY i.id ORDER BY ${by} DESC LIMIT ?`, [s.orgId, from, to, limit])
 
@@ -69,7 +69,7 @@ export async function stockStatus(s: Scope): Promise<StockRow[]> {
   const T = today()
   const rows = await q<any>(
     `SELECT i.id item_id, i.name, i.category, i.unit, i.cost, i.price, i.gst_rate, i.hsn, i.aliases, i.lead_days, st.branch_id, b.name branch,
-       st.qty, st.reorder_level, st.qty*i.cost value, COALESCE(v.q28,0)/28.0 avg_daily, v.last_sold,
+       st.qty, st.reorder_level, ROUND(st.qty*i.cost) value, COALESCE(v.q28,0)/28.0 avg_daily, v.last_sold,
        (SELECT MIN(m.day) FROM stock_moves m WHERE m.item_id=st.item_id AND m.branch_id=st.branch_id) first_in
      FROM stock st JOIN items i ON i.id=st.item_id JOIN branches b ON b.id=st.branch_id
      LEFT JOIN (SELECT si.item_id, x.branch_id, SUM(CASE WHEN x.day >= ? AND x.day < ? THEN si.qty END) q28, MAX(x.day) last_sold

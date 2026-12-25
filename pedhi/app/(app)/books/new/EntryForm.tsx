@@ -11,6 +11,7 @@ type Party = { id: number; name: string; owes: number; state?: string }
 type Item = { id: number; name: string; aliases: string; unit: string; cost: number; gst_rate: number }
 const inr = (n: number) => '₹' + Math.round(n).toLocaleString('en-IN')
 import { rupees as num } from '@/lib/format'
+import { QtyInput } from '@/components/QtyInput'
 
 const KINDS = [
   { a: 'receipt', label: 'Money came in', icon: ArrowDownLeft },
@@ -197,9 +198,9 @@ export function EntryForm(props: {
               {lines.map((l, i) => (
                 <li key={i} className="flex flex-wrap items-center gap-2 rounded-[11px] border border-line p-2.5">
                   <span className="w-full min-w-0 text-[13.5px] font-semibold sm:w-auto sm:flex-1">{item(l.itemId).name}<span className="ml-1.5 font-normal text-muted">GST {item(l.itemId).gst_rate}%</span></span>
-                  <input value={l.qty} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, qty: num(e.target.value) } : x)))} inputMode="numeric" className="input num h-9 w-20" aria-label="Quantity" />
+                  <QtyInput value={l.qty} unit={item(l.itemId).unit} onChange={(n) => setLines(lines.map((x, j) => (j === i ? { ...x, qty: n } : x)))} className="input num h-9 w-20" />
                   <span className="text-[12px] text-muted">{item(l.itemId).unit} × ₹</span>
-                  <input value={l.rate} onChange={(e) => setLines(lines.map((x, j) => (j === i ? { ...x, rate: num(e.target.value) } : x)))} inputMode="numeric" className="input num h-9 w-24" aria-label="Rate" />
+                  <QtyInput value={l.rate} label="Rate" places={2} onChange={(n) => setLines(lines.map((x, j) => (j === i ? { ...x, rate: n } : x)))} className="input num h-9 w-24" />
                   <span className="num ml-auto w-24 text-right text-[13.5px] font-semibold">{inr(l.qty * l.rate)}</span>
                   <button type="button" onClick={() => setLines(lines.filter((_, j) => j !== i))} className="text-muted hover:text-bahi" aria-label="Remove"><Trash2 className="size-4" /></button>
                   {a === 'purchase' && <label className="flex w-full items-center gap-2 text-[12.5px] text-muted">Use before

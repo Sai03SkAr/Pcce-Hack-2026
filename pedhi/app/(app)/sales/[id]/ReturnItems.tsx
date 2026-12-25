@@ -2,6 +2,8 @@
 import { useState, useTransition } from 'react'
 import { Minus, Plus, RotateCcw, X } from 'lucide-react'
 import { bookReturnSale } from '@/app/actions'
+import { QtyInput } from '@/components/QtyInput'
+import { lineAmount, r3, rate } from '@/lib/format'
 
 type Line = { item_id: number; name: string; unit: string; sold: number; returned: number; price: number }
 const inr = (n: number) => '₹' + Math.round(n).toLocaleString('en-IN')
@@ -16,8 +18,8 @@ export function ReturnItems({ saleId, lines, hasCustomer, wasCredit }: { saleId:
   const [pending, start] = useTransition()
   const left = lines.filter((l) => l.sold > l.returned)
   if (!left.length) return null
-  const total = left.reduce((s, l) => s + (qty[l.item_id] ?? 0) * l.price, 0)
-  const set = (id: number, n: number, max: number) => setQty({ ...qty, [id]: Math.max(0, Math.min(max, n)) })
+  const total = left.reduce((s, l) => s + lineAmount(qty[l.item_id] ?? 0, l.price), 0)
+  const set = (id: number, n: number, max: number) => setQty({ ...qty, [id]: r3(Math.max(0, Math.min(max, n))) })
   return (
     <>
       <button className="btn btn-sm" onClick={() => setOpen(true)}><RotateCcw className="size-4" />Return items</button>
@@ -28,13 +30,13 @@ export function ReturnItems({ saleId, lines, hasCustomer, wasCredit }: { saleId:
               <button className="btn btn-ghost btn-sm ml-auto" onClick={() => setOpen(false)} aria-label="Close"><X className="size-4" /></button></div>
             <ul className="mt-3 divide-y divide-line">
               {left.map((l) => {
-                const max = l.sold - l.returned, n = qty[l.item_id] ?? 0
+                const max = r3(l.sold - l.returned), n = qty[l.item_id] ?? 0
                 return (
                   <li key={l.item_id} className="flex items-center gap-2 py-2.5">
-                    <div className="min-w-0 flex-1"><div className="truncate text-[13.5px] font-semibold">{l.name}</div><div className="text-[12px] text-muted num">{max} {l.unit} can come back · {inr(l.price)} each</div></div>
+                    <div className="min-w-0 flex-1"><div className="truncate text-[13.5px] font-semibold">{l.name}</div><div className="text-[12px] text-muted num">{max} {l.unit} can come back · {rate(l.price)} each</div></div>
                     <div className="flex items-center rounded-[9px] border border-line-2">
                       <button type="button" className="grid size-8 place-items-center" onClick={() => set(l.item_id, n - 1, max)} aria-label="One less"><Minus className="size-3.5" /></button>
-                      <span className="num w-8 text-center text-[14px] font-semibold">{n}</span>
+                      <QtyInput value={n} unit={l.unit} label={`Quantity of ${l.name}`} onChange={(x) => set(l.item_id, x, max)} className="num h-8 w-12 bg-transparent text-center text-[14px] font-semibold outline-none" />
                       <button type="button" className="grid size-8 place-items-center" onClick={() => set(l.item_id, n + 1, max)} aria-label="One more"><Plus className="size-3.5" /></button>
                     </div>
                   </li>

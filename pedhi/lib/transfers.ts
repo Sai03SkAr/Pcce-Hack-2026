@@ -3,7 +3,7 @@
 // the receiving branch marks it Received (stock arrives) → the owner is told it's done.
 // Every step notifies the right people in the app and on WhatsApp.
 import { one, q, run, tx } from './db'
-import { nowTs, today } from './format'
+import { nowTs, qtyProblem, today } from './format'
 import { OpError, audit } from './errors'
 import type { User } from './session'
 import { sendText } from './whatsapp'
@@ -41,10 +41,12 @@ const actsFor = (u: User, branchId: number) => u.role !== 'ca' && (!u.branch_id 
 export async function requestTransfer(u: User, itemId: number, from: number, to: number, qty: number) {
   if (u.role === 'staff' || u.role === 'ca') throw new OpError('Transfers need a manager or the owner.')
   if (u.branch_id && u.branch_id !== from && u.branch_id !== to) throw new OpError(`You can only move stock in or out of ${u.branch}.`)
-  if (!Number.isInteger(qty) || qty <= 0 || from === to) throw new OpError('Pick two branches and a quantity above zero.')
+  if (!(qty > 0) || from === to) throw new OpError('Pick two branches and a quantity above zero.')
   const it = await one<any>('SELECT name, unit FROM items WHERE id=? AND org_id=?', [itemId, u.org_id])
   const bs = await q<any>('SELECT id, name FROM branches WHERE org_id=? AND id IN (?,?)', [u.org_id, from, to])
   if (!it || bs.length !== 2) throw new OpError('Unknown item or branch.')
+  const bad = qtyProblem(it, qty)
+  if (bad) throw new OpError(bad)
   const name = (id: number) => bs.find((b: any) => b.id === id).name
   const have = (await one<any>('SELECT qty FROM stock WHERE item_id=? AND branch_id=?', [itemId, from]))?.qty ?? 0
   if (have < qty) throw new OpError(`${name(from)} only has ${have} ${it.unit}.`)
@@ -68,7 +70,7 @@ export async function sendTransfer(u: User, id: number) {
   await tx(async (x) => {
     const have = (await one<any>('SELECT qty FROM stock WHERE item_id=? AND branch_id=?', [itemId, t.from_id], x))?.qty ?? 0
     if (have < t.qty) throw new OpError(`${t.from_name} only has ${have} ${t.unit} now.`)
-    await run('UPDATE stock SET qty = qty - ? WHERE item_id=? AND branch_id=?', [t.qty, itemId, t.from_id], x)
+    await run('UPDATE stock SET qty = ROUND(qty - ?, 3) WHERE item_id=? AND branch_id=?', [t.qty, itemId, t.from_id], x)
     await run('INSERT INTO stock_moves (org_id, item_id, branch_id, day, type, qty, ref, user_id) VALUES (?,?,?,?,?,?,?,?)',
       [u.org_id, itemId, t.from_id, today(), 'transfer', -t.qty, `Transfer #${id} to ${t.to_name}`, u.id], x)
     await run(`UPDATE transfers SET status='sent', sent_by=?, ts_sent=? WHERE id=?`, [u.id, nowTs(), id], x)
@@ -88,7 +90,7 @@ export async function receiveTransfer(u: User, id: number) {
   if (!actsFor(u, t.to_id)) throw new OpError(`Only ${t.to_name} can mark this as received.`)
   const row = (await one<any>('SELECT item_id, requested_by FROM transfers WHERE id=?', [id]))!
   await tx(async (x) => {
-    await run('INSERT INTO stock (item_id, branch_id, qty) VALUES (?,?,?) ON CONFLICT (item_id, branch_id) DO UPDATE SET qty = qty + excluded.qty', [row.item_id, t.to_id, t.qty], x)
+    await run('INSERT INTO stock (item_id, branch_id, qty) VALUES (?,?,?) ON CONFLICT (item_id, branch_id) DO UPDATE SET qty = ROUND(qty + excluded.qty, 3)', [row.item_id, t.to_id, t.qty], x)
     await run('INSERT INTO stock_moves (org_id, item_id, branch_id, day, type, qty, ref, user_id) VALUES (?,?,?,?,?,?,?,?)',
       [u.org_id, row.item_id, t.to_id, today(), 'transfer', t.qty, `Transfer #${id} from ${t.from_name}`, u.id], x)
     await run(`UPDATE transfers SET status='received', received_by=?, ts_received=? WHERE id=?`, [u.id, nowTs(), id], x)

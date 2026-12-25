@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { ArrowLeft } from 'lucide-react'
 import { one, q } from '@/lib/db'
-import { fmtDay, fmtDayLong, inr } from '@/lib/format'
+import { fmtDay, fmtDayLong, inr, lineAmount, rate } from '@/lib/format'
 import { getUser, isFamily } from '@/lib/session'
 import { InvoiceActions } from './InvoiceActions'
 import { ReturnItems } from './ReturnItems'
@@ -42,7 +42,7 @@ export default async function Invoice({ params }: PageProps<'/sales/[id]'>) {
         <table className="table">
           <thead><tr><th>Item</th><th className="hidden sm:table-cell print:table-cell">HSN</th><th className="text-right">Qty</th><th className="text-right">Rate</th><th className="hidden text-right sm:table-cell print:table-cell">GST</th><th className="text-right">Amount</th></tr></thead>
           <tbody>{lines.map((l) => (
-            <tr key={l.id}><td className="font-medium">{l.name}</td><td className="num hidden text-muted sm:table-cell print:table-cell">{l.hsn}</td><td className="num text-right">{l.qty} {l.unit}</td><td className="num text-right">{inr(l.price)}</td><td className="num hidden text-right text-muted sm:table-cell print:table-cell">{l.gst_rate}%</td><td className="num text-right font-semibold">{inr(l.qty * l.price)}</td></tr>
+            <tr key={l.id}><td className="font-medium">{l.name}</td><td className="num hidden text-muted sm:table-cell print:table-cell">{l.hsn}</td><td className="num text-right">{l.qty} {l.unit}</td><td className="num text-right">{rate(l.price)}</td><td className="num hidden text-right text-muted sm:table-cell print:table-cell">{l.gst_rate}%</td><td className="num text-right font-semibold">{inr(lineAmount(l.qty, l.price))}</td></tr>
           ))}</tbody>
         </table>
         <div className="ml-auto mt-4 w-full max-w-xs space-y-1.5 text-[13.5px] num">

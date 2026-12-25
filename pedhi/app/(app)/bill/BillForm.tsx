@@ -4,6 +4,8 @@ import { useMemo, useRef, useState, useTransition } from 'react'
 import { Banknote, Check, CreditCard, Minus, Plus, Search, Smartphone, Trash2, Wand2, X } from 'lucide-react'
 import { createSale, quickParse } from '@/app/actions'
 import { Mic } from '@/components/Mic'
+import { QtyInput } from '@/components/QtyInput'
+import { lineAmount, loose, r3, rate } from '@/lib/format'
 import { NewCustomerDialog } from '@/components/NewCustomer'
 
 type Item = { id: number; name: string; aliases: string; category: string; unit: string; price: number; gst_rate: number; branch_id: number; qty: number; pop: number }
@@ -48,8 +50,8 @@ export function BillForm({ branches, defaultBranch, items, customers, canEditPri
   const custMatches = custQ ? custs.filter((c) => c.name.toLowerCase().includes(custQ.toLowerCase())).slice(0, 6) : []
   const cust = custList.find((c) => c.id === custId)
 
-  const total = lines.reduce((s, l) => s + l.qty * l.price, 0)
-  const gst = lines.reduce((s, l) => { const r = byId(l.itemId)?.gst_rate ?? 18; return s + (l.qty * l.price * r) / (100 + r) }, 0)
+  const total = lines.reduce((s, l) => s + lineAmount(l.qty, l.price), 0)
+  const gst = lines.reduce((s, l) => { const r = byId(l.itemId)?.gst_rate ?? 18; return s + (lineAmount(l.qty, l.price) * r) / (100 + r) }, 0)
   const overLimit = mode === 'credit' && cust && cust.owes + total > cust.limit
 
   const add = (id: number, qty = 1) => {
@@ -59,7 +61,7 @@ export function BillForm({ branches, defaultBranch, items, customers, canEditPri
     setSearch('')
     setError('')
   }
-  const setQty = (id: number, qty: number) => setLines((ls) => ls.map((l) => (l.itemId === id ? { ...l, qty: Math.max(1, qty || 1) } : l)))
+  const setQty = (id: number, qty: number) => setLines((ls) => ls.map((l) => (l.itemId === id ? { ...l, qty: r3(qty > 0 ? qty : loose(byId(id).unit) ? l.qty : 1) } : l)))
 
   const fill = (text: string) => {
     setQuick(text)
@@ -128,7 +130,7 @@ export function BillForm({ branches, defaultBranch, items, customers, canEditPri
                 className="card group p-3 text-left transition hover:border-gold hover:shadow-[var(--shadow-lg)] disabled:opacity-50 disabled:hover:border-line">
                 <div className="line-clamp-2 min-h-[2.5em] text-[13.5px] font-semibold leading-tight">{i.name}</div>
                 <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-2">
-                  <span className="num text-[14px] font-semibold">{inr(i.price)}<span className="text-[11px] font-normal text-muted">/{i.unit}</span></span>
+                  <span className="num text-[14px] font-semibold">{rate(i.price)}<span className="text-[11px] font-normal text-muted">/{i.unit}</span></span>
                   <span className={`text-[11.5px] num ${i.qty <= 0 ? 'text-bahi font-semibold' : 'text-muted'}`}>{i.qty <= 0 ? 'Out of stock' : `${i.qty} left`}</span>
                 </div>
               </button>
@@ -184,14 +186,14 @@ export function BillForm({ branches, defaultBranch, items, customers, canEditPri
                   <div className="mt-2 flex items-center gap-2">
                     <div className="flex items-center rounded-[9px] border border-line-2">
                       <button className="grid size-8 place-items-center" onClick={() => setQty(l.itemId, l.qty - 1)} aria-label="One less"><Minus className="size-3.5" /></button>
-                      <input value={l.qty} onChange={(e) => setQty(l.itemId, parseInt(e.target.value))} inputMode="numeric" aria-label="Quantity" className="num h-8 w-12 bg-transparent text-center text-[14px] font-semibold outline-none" />
+                      <QtyInput value={l.qty} unit={it.unit} onChange={(n) => setQty(l.itemId, n)} className="num h-8 w-14 bg-transparent text-center text-[14px] font-semibold outline-none" />
                       <button className="grid size-8 place-items-center" onClick={() => setQty(l.itemId, l.qty + 1)} aria-label="One more"><Plus className="size-3.5" /></button>
                     </div>
                     <span className="text-[12px] text-muted">{it.unit} ×</span>
                     {canEditPrice
-                      ? <input value={l.price} onChange={(e) => setLines((ls) => ls.map((x) => (x.itemId === l.itemId ? { ...x, price: +e.target.value || 0 } : x)))} inputMode="numeric" aria-label="Rate" className="input num h-8 w-20 px-2 text-[13px]" />
-                      : <span className="num text-[13px]">{inr(l.price)}</span>}
-                    <span className="num ml-auto text-[14px] font-semibold">{inr(l.qty * l.price)}</span>
+                      ? <QtyInput value={l.price} label="Rate" places={2} onChange={(n) => setLines((ls) => ls.map((x) => (x.itemId === l.itemId ? { ...x, price: n } : x)))} className="input num h-8 w-20 px-2 text-[13px]" />
+                      : <span className="num text-[13px]">{rate(l.price)}</span>}
+                    <span className="num ml-auto text-[14px] font-semibold">{inr(lineAmount(l.qty, l.price))}</span>
                   </div>
                   {l.qty > it.qty && <p className="mt-1 text-[12px] text-bahi">Only {it.qty} {it.unit} in stock here.</p>}
                 </li>

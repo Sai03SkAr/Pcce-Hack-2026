@@ -4,6 +4,19 @@ const IST = 5.5 * 3600e3
 export const today = () => new Date(Date.now() + IST).toISOString().slice(0, 10)
 /** Money as people type it: "₹1,250.50" → 1251. The books are in whole rupees. */
 export const rupees = (s: string) => Math.round(parseFloat(s.replace(/[^\d.]/g, ''))) || 0
+/** A typed number with decimals kept: quantities to 3 places, rates to 2. */
+export const decimal = (s: string, places: number) => +(parseFloat(s.replace(/[^\d.]/g, '')) || 0).toFixed(places)
+/** Stock counts are sums of decimals, so they are rounded after every step (0.1 + 0.2 must be 0.3). */
+export const r3 = (n: number) => Math.round(n * 1000) / 1000
+/** A line on a bill, in whole rupees. SQL does the same with ROUND(qty*price), so reports match the bills. */
+export const lineAmount = (qty: number, rate: number) => Math.round(qty * rate)
+/** Goods weighed or measured can be sold in parts; bags, boxes and pieces can't. */
+export const loose = (unit: string) => /^(kgs?|kilo|gms?|grams?|g|quintal|qtl|tonn?e?s?|mt|l|lt|ltrs?|lit(re|er)s?|ml|m|mtrs?|met(re|er)s?|ft|feet|foot|sq\.? ?(ft|m)|cft|brass|yards?|gaj|dozen)$/i.test(unit.trim())
+export function qtyProblem(it: { name: string; unit: string }, qty: number) {
+  if (!Number.isFinite(qty) || qty <= 0) return `Enter a quantity above zero for ${it.name}.`
+  if (!loose(it.unit) && !Number.isInteger(qty)) return `${it.name} is sold by the ${it.unit}, so the quantity must be a whole number.`
+  return r3(qty) === qty ? null : 'Quantities can have up to 3 decimals.'
+}
 export const nowTs = () => new Date(Date.now() + IST).toISOString().slice(0, 19).replace('T', ' ')
 
 export function addDays(day: string, n: number) {
@@ -23,6 +36,8 @@ export const fmtDayLong = (day: string) => `${WD[weekday(day)]}, ${fmtDay(day)}`
 export const weekdayName = (day: string) => WD_LONG[weekday(day)]
 
 export const inr = (n: number) => (n < 0 ? '−₹' : '₹') + Math.abs(Math.round(n || 0)).toLocaleString('en-IN')
+/** A price per unit: paise are shown when there are any. */
+export const rate = (n: number) => '₹' + n.toLocaleString('en-IN', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })
 export function inrShort(n: number) {
   const a = Math.abs(n || 0)
   const s = n < 0 ? '-' : ''

@@ -4,7 +4,7 @@ import { one, q, run, tx } from './db'
 import { aiEnabled, FAST, parseWith } from './llm'
 import { CURRENT_RATES, RATES } from './books'
 import { audit } from './ops'
-import { today } from './format'
+import { qtyProblem, r3, today } from './format'
 import type { User } from './session'
 
 export const FIELDS = ['name', 'category', 'unit', 'cost', 'price', 'qty', 'gst_rate', 'hsn'] as const
@@ -98,12 +98,12 @@ export async function previewRows(orgId: number, rows: string[][], m: Mapping): 
     const hit = existing.find((e) => e.name.toLowerCase() === name.toLowerCase())
     const problem = !name ? 'No item name'
       : Number.isNaN(price) && !hit ? 'No selling price'
-      : !Number.isNaN(qty) && (qty < 0 || !Number.isInteger(qty)) ? 'Stock must be a whole number'
+      : !Number.isNaN(qty) && (qty < 0 || (qty > 0 && qtyProblem({ name, unit: get(r, 'unit') || 'pc' }, qty))) ? (qty < 0 ? 'Stock can’t be below zero' : `Stock must be a whole number for ${get(r, 'unit') || 'pc'}`)
       : !hit && !Number.isNaN(gst) && !CURRENT_RATES.includes(gst) ? 'GST must be 0, 5, 18 or 40%' : null
     return {
       name, category: get(r, 'category') || 'General', unit: get(r, 'unit') || 'pc',
-      cost: Number.isNaN(cost) ? Math.round((Number.isNaN(price) ? 0 : price) * 0.85) : Math.round(cost),
-      price: Number.isNaN(price) ? 0 : Math.round(price), qty: Number.isNaN(qty) ? 0 : qty,
+      cost: Number.isNaN(cost) ? Math.round((Number.isNaN(price) ? 0 : price) * 0.85) : +cost.toFixed(2),
+      price: Number.isNaN(price) ? 0 : +price.toFixed(2), qty: Number.isNaN(qty) ? 0 : qty,
       gst_rate: Number.isNaN(gst) ? 18 : gst, hsn: get(r, 'hsn'), match: hit?.name ?? null, problem,
     }
   }).filter((p) => p.name || p.problem !== 'No item name')
@@ -113,7 +113,7 @@ export async function previewRows(orgId: number, rows: string[][], m: Mapping): 
 export async function commitImport(u: User, branchId: number, rows: Preview[]) {
   let created = 0, updated = 0
   // the rows come back from the browser, so the numbers are checked again here
-  const ok = rows.filter((r) => !r.problem && r.name && Number.isInteger(r.qty) && r.qty >= 0 && Number.isInteger(r.price) && r.price >= 0 && Number.isInteger(r.cost) && r.cost >= 0 && RATES.includes(r.gst_rate))
+  const ok = rows.filter((r) => !r.problem && r.name && r.qty >= 0 && !(r.qty && qtyProblem(r, r.qty)) && r.price >= 0 && r.cost >= 0 && RATES.includes(r.gst_rate))
   await tx(async (t) => {
     for (const r of ok) {
       let item = await one<any>('SELECT id FROM items WHERE org_id=? AND lower(name)=lower(?)', [u.org_id, r.name], t)
@@ -126,7 +126,7 @@ export async function commitImport(u: User, branchId: number, rows: Preview[]) {
       const have = (await one<any>('SELECT qty FROM stock WHERE item_id=? AND branch_id=?', [item.id, branchId], t))?.qty ?? 0
       await run('INSERT INTO stock (item_id, branch_id, qty) VALUES (?,?,?) ON CONFLICT (item_id, branch_id) DO UPDATE SET qty=excluded.qty', [item.id, branchId, r.qty], t)
       if (r.qty !== have) await run('INSERT INTO stock_moves (org_id, item_id, branch_id, day, type, qty, ref, user_id) VALUES (?,?,?,?,?,?,?,?)',
-        [u.org_id, item.id, branchId, today(), 'adjust', r.qty - have, 'Sheet import', u.id], t)
+        [u.org_id, item.id, branchId, today(), 'adjust', r3(r.qty - have), 'Sheet import', u.id], t)
     }
   })
   await audit(u, u.org_id, 'import', `Imported ${ok.length} rows into branch ${branchId}: ${created} new items, ${updated} stock counts updated`)

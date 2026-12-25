@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { doAdjust, doTransfer } from '@/app/actions'
 import { EditItem } from './EditItem'
 import { NewItem } from './NewItem'
+import { loose, rate } from '@/lib/format'
 import type { StockRow } from '@/lib/metrics'
 
 const inr = (n: number) => '₹' + Math.round(n).toLocaleString('en-IN')
@@ -63,7 +64,7 @@ export function StockGrid({ rows, branches, focus, canManage, myBranch, money, f
           return (
             <li key={it.item_id} className="card p-3">
               <div className="text-[14px] font-semibold leading-tight">{it.name}</div>
-              <div className="text-[12px] text-muted">{inr(it.price)}/{it.unit}{money ? ` · cost ${inr(it.cost)}` : ''}</div>
+              <div className="text-[12px] text-muted">{rate(it.price)}/{it.unit}{money ? ` · cost ${rate(it.cost)}` : ''}</div>
               <div className="mt-2 grid gap-1.5" style={{ gridTemplateColumns: `repeat(${cols.length}, minmax(0, 1fr))` }}>
                 {cols.map((b) => {
                   const r = rs.find((x) => x.branch_id === b.id)
@@ -92,7 +93,7 @@ export function StockGrid({ rows, branches, focus, canManage, myBranch, money, f
               const daily = rs.filter((r) => cols.some((c) => c.id === r.branch_id)).reduce((s, r) => s + r.avg_daily, 0)
               return (
                 <tr key={it.item_id}>
-                  <td><div className="font-semibold leading-tight">{it.name}</div><div className="text-[12px] text-muted">{it.category} · {inr(it.price)}/{it.unit}{money ? ` · cost ${inr(it.cost)}` : ''}</div></td>
+                  <td><div className="font-semibold leading-tight">{it.name}</div><div className="text-[12px] text-muted">{it.category} · {rate(it.price)}/{it.unit}{money ? ` · cost ${rate(it.cost)}` : ''}</div></td>
                   {cols.map((b) => {
                     const r = rs.find((x) => x.branch_id === b.id)
                     if (!r) return <td key={b.id} className="text-center text-muted">-</td>
@@ -125,12 +126,12 @@ function StockPanel({ row, all, branches, canManage, canPurchase, onClose }: {
 }) {
   const [tab, setTab] = useState<'purchase' | 'transfer' | 'adjust' | 'prices'>(canPurchase ? 'purchase' : 'transfer')
   const donor = all.filter((r) => r.branch_id !== row.branch_id).sort((a, b) => b.qty - a.qty)[0]
-  const [qty, setQty] = useState(String(Math.max(1, Math.ceil(row.avg_daily * 14) - row.qty)))
+  const [qty, setQty] = useState(String(Math.max(1, Math.ceil(row.avg_daily * 14 - row.qty))))
   const [from, setFrom] = useState(donor?.branch_id ?? 0)
   const [reason, setReason] = useState('')
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [pending, start] = useTransition()
-  const n = parseInt(qty)
+  const n = +(parseFloat(qty) || 0).toFixed(loose(row.unit) ? 3 : 0)
   const submit = () => start(async () => {
     const r = tab === 'transfer' ? await doTransfer(row.item_id, from, row.branch_id, n)
       : await doAdjust(row.item_id, row.branch_id, n, reason)
@@ -163,7 +164,7 @@ function StockPanel({ row, all, branches, canManage, canPurchase, onClose }: {
                   </select></label>
               )}
               <label className="block text-[13px] font-medium">{tab === 'adjust' ? 'Change (+ found, − damaged or missing)' : `Quantity (${row.unit})`}
-                <input value={qty} onChange={(e) => setQty(e.target.value)} inputMode="numeric" className="input num mt-1" placeholder={tab === 'adjust' ? '-2' : ''} /></label>
+                <input value={qty} onChange={(e) => setQty(e.target.value)} inputMode={loose(row.unit) ? 'decimal' : 'numeric'} className="input num mt-1" placeholder={tab === 'adjust' ? '-2' : ''} /></label>
               {tab === 'adjust' && <label className="block text-[13px] font-medium">Reason<input value={reason} onChange={(e) => setReason(e.target.value)} className="input mt-1" placeholder="2 bags torn in the rain" /></label>}
               {tab === 'purchase'
                 ? <Link href={`/books/new?a=purchase&item=${row.item_id}&branch=${row.branch_id}&qty=${n || 1}`} className="btn btn-primary w-full">Record the supplier bill for {n || ''} {row.unit}</Link>

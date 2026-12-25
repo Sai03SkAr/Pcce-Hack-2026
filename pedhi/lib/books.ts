@@ -2,7 +2,7 @@
 // Ledgers sit under Tally's own group names; every voucher's lines sum to zero (debit +, credit −).
 import type { Transaction } from '@libsql/client'
 import { one, q, run, tx, type Row } from './db'
-import { nowTs, today } from './format'
+import { lineAmount, nowTs, qtyProblem, r3, today } from './format'
 import { OpError, audit } from './errors'
 import type { User } from './session'
 
@@ -178,7 +178,7 @@ export async function postSale(t: Exec, saleId: number) {
   const s = (await one<any>(`SELECT s.*, c.name cname, c.state cstate, o.state ostate FROM sales s JOIN orgs o ON o.id=s.org_id
     LEFT JOIN customers c ON c.id=s.customer_id WHERE s.id=?`, [saleId], t))!
   const L = await ledgerMap(s.org_id, t)
-  const lines = await q<any>('SELECT si.qty*si.price amount, i.gst_rate rate FROM sale_items si JOIN items i ON i.id=si.item_id WHERE si.sale_id=?', [saleId], t)
+  const lines = await q<any>('SELECT ROUND(si.qty*si.price) amount, i.gst_rate rate FROM sale_items si JOIN items i ON i.id=si.item_id WHERE si.sale_id=?', [saleId], t)
   const vl = saleLines(L, s, lines, !!s.cstate && s.cstate !== s.ostate)
   return postVoucher(t, {
     orgId: s.org_id, branchId: s.branch_id, type: 'Sales', number: s.invoice_no, day: s.day, saleId, userId: s.user_id, source: s.source,
@@ -218,6 +218,8 @@ async function account(u: User, id: number, t?: Exec) {
   if (u.branch_id && l.grp === 'Cash-in-Hand' && l.branch_id !== u.branch_id) throw new OpError(`You can only use the ${u.branch} cash box.`)
   return l
 }
+/** A price per unit: rupees, with paise allowed. */
+const isRate = (n: number) => Number.isFinite(n) && n >= 0 && +n.toFixed(2) === n
 const branchOk = async (u: User, branchId: number, t?: Exec) => {
   if (!(await one('SELECT 1 FROM branches WHERE id=? AND org_id=?', [branchId, u.org_id], t))) throw new OpError('Unknown branch.')
 }
@@ -229,7 +231,7 @@ export type PurchaseIn = { branchId: number; supplierId: number; billNo?: string
 export async function recordPurchase(u: User, p: PurchaseIn) {
   canBook(u)
   if (u.branch_id && u.branch_id !== p.branchId) throw new OpError(`You can only receive stock into ${u.branch}.`)
-  if (!p.lines.length || p.lines.some((l) => !Number.isInteger(l.qty) || l.qty <= 0 || !(l.rate > 0))) throw new OpError('Each item needs a quantity and a rate.')
+  if (!p.lines.length || p.lines.some((l) => !(l.qty > 0) || !(l.rate > 0))) throw new OpError('Each item needs a quantity and a rate.')
   const day = p.day ?? today()
   if (p.lines.some((l) => l.expiry && (!/^\d{4}-\d{2}-\d{2}$/.test(l.expiry) || l.expiry <= day))) throw new OpError('An expiry date must be after the day the stock came in.')
   return tx(async (t) => {
@@ -238,16 +240,18 @@ export async function recordPurchase(u: User, p: PurchaseIn) {
     if (!sup) throw new OpError('Pick a supplier.')
     const items = await q<any>(`SELECT id, name, unit, gst_rate FROM items WHERE org_id=? AND id IN (${p.lines.map(() => '?').join(',')})`, [u.org_id, ...p.lines.map((l) => l.itemId)], t)
     if (items.length !== new Set(p.lines.map((l) => l.itemId)).size) throw new OpError('Unknown item.')
-    const total = p.lines.reduce((s, l) => s + Math.round(l.qty * l.rate), 0)
+    const bad = p.lines.map((l) => qtyProblem(items.find((i) => i.id === l.itemId), l.qty)).find(Boolean)
+    if (bad) throw new OpError(bad)
+    const total = p.lines.reduce((s, l) => s + lineAmount(l.qty, l.rate), 0)
     const pid = await run('INSERT INTO purchases (org_id, branch_id, supplier_id, day, bill_no, total, user_id) VALUES (?,?,?,?,?,?,?)', [u.org_id, p.branchId, sup.id, day, p.billNo ?? null, total, u.id], t)
     for (const l of p.lines) {
       await run('INSERT INTO purchase_items (purchase_id, item_id, qty, rate, expiry) VALUES (?,?,?,?,?)', [pid, l.itemId, l.qty, l.rate, l.expiry || null], t)
-      await run('INSERT INTO stock (item_id, branch_id, qty) VALUES (?,?,?) ON CONFLICT (item_id, branch_id) DO UPDATE SET qty = qty + excluded.qty', [l.itemId, p.branchId, l.qty], t)
+      await run('INSERT INTO stock (item_id, branch_id, qty) VALUES (?,?,?) ON CONFLICT (item_id, branch_id) DO UPDATE SET qty = ROUND(qty + excluded.qty, 3)', [l.itemId, p.branchId, l.qty], t)
       await run('INSERT INTO stock_moves (org_id, item_id, branch_id, day, type, qty, ref, user_id) VALUES (?,?,?,?,?,?,?,?)', [u.org_id, l.itemId, p.branchId, day, 'purchase', l.qty, `Bill ${p.billNo ?? pid} · ${sup.name}`, u.id], t)
     }
     const L = await ledgerMap(u.org_id, t)
     const credit = p.mode === 'paid' ? (await account(u, p.accountId!, t)).id : L.supplier(sup.id)
-    const gl = gstLines(L, 'Purchase', p.lines.map((l) => ({ amount: Math.round(l.qty * l.rate), rate: items.find((i) => i.id === l.itemId)!.gst_rate })), sup.state !== sup.ostate)
+    const gl = gstLines(L, 'Purchase', p.lines.map((l) => ({ amount: lineAmount(l.qty, l.rate), rate: items.find((i) => i.id === l.itemId)!.gst_rate })), sup.state !== sup.ostate)
     const v = await postVoucher(t, {
       orgId: u.org_id, branchId: p.branchId, type: 'Purchase', day, purchaseId: pid, userId: u.id, source: p.source,
       narration: `Bought from ${sup.name}${p.billNo ? ', bill ' + p.billNo : ''}${p.mode === 'paid' ? ', paid now' : ', on credit'}`,
@@ -538,8 +542,8 @@ export async function postJournal(u: User, j: { day: string; narration: string; 
 
 export async function returnable(saleId: number) {
   return q<{ item_id: number; name: string; unit: string; sold: number; returned: number; price: number }>(
-    `SELECT si.item_id, i.name, i.unit, SUM(si.qty) sold, si.price,
-       COALESCE((SELECT SUM(ri.qty) FROM return_items ri JOIN returns r ON r.id=ri.return_id WHERE r.sale_id=si.sale_id AND ri.item_id=si.item_id),0) returned
+    `SELECT si.item_id, i.name, i.unit, ROUND(SUM(si.qty),3) sold, si.price,
+       COALESCE((SELECT ROUND(SUM(ri.qty),3) FROM return_items ri JOIN returns r ON r.id=ri.return_id WHERE r.sale_id=si.sale_id AND ri.item_id=si.item_id),0) returned
      FROM sale_items si JOIN items i ON i.id=si.item_id WHERE si.sale_id=? GROUP BY si.item_id`, [saleId])
 }
 
@@ -557,24 +561,24 @@ export async function returnSale(u: User, saleId: number, lines: { itemId: numbe
   if (!want.length) throw new OpError('Pick what came back.')
   for (const l of want) {
     const r = can.find((x) => x.item_id === l.itemId)
-    if (!r || !Number.isInteger(l.qty) || l.qty > r.sold - r.returned) throw new OpError(`Only ${r ? r.sold - r.returned : 0} ${r?.unit ?? ''} of ${r?.name ?? 'that item'} can still be returned on this bill.`)
+    if (!r || qtyProblem(r, l.qty) || l.qty > r3(r.sold - r.returned)) throw new OpError(`Only ${r ? r3(r.sold - r.returned) : 0} ${r?.unit ?? ''} of ${r?.name ?? 'that item'} can still be returned on this bill.`)
   }
   const day = today()
   return tx(async (t) => {
     const priced = want.map((l) => ({ ...l, price: can.find((x) => x.item_id === l.itemId)!.price }))
-    const total = priced.reduce((a, l) => a + l.qty * l.price, 0)
+    const total = priced.reduce((a, l) => a + lineAmount(l.qty, l.price), 0)
     const rid = await run('INSERT INTO returns (org_id, kind, branch_id, sale_id, day, total, refund, user_id, note) VALUES (?,?,?,?,?,?,?,?,?)',
       [u.org_id, 'sale', s.branch_id, saleId, day, total, refund, u.id, note || null], t)
     const rates = new Map((await q<any>(`SELECT id, gst_rate FROM items WHERE id IN (${priced.map(() => '?').join(',')})`, priced.map((l) => l.itemId), t)).map((i) => [i.id, i.gst_rate]))
     for (const l of priced) {
       await run('INSERT INTO return_items (return_id, item_id, qty, price) VALUES (?,?,?,?)', [rid, l.itemId, l.qty, l.price], t)
-      await run('UPDATE stock SET qty = qty + ? WHERE item_id=? AND branch_id=?', [l.qty, l.itemId, s.branch_id], t)
+      await run('UPDATE stock SET qty = ROUND(qty + ?, 3) WHERE item_id=? AND branch_id=?', [l.qty, l.itemId, s.branch_id], t)
       await run('INSERT INTO stock_moves (org_id, item_id, branch_id, day, type, qty, ref, user_id) VALUES (?,?,?,?,?,?,?,?)',
         [u.org_id, l.itemId, s.branch_id, day, 'return', l.qty, `Return on ${s.invoice_no}`, u.id], t)
     }
     const L = await ledgerMap(u.org_id, t)
     const to = refund === 'account' ? L.customer(s.customer_id) : refund === 'upi' ? L.bank() : L.cash(s.branch_id)
-    const gl = gstLines(L, 'Sales', priced.map((l) => ({ amount: l.qty * l.price, rate: rates.get(l.itemId)! })), !!s.cstate && s.cstate !== s.ostate)
+    const gl = gstLines(L, 'Sales', priced.map((l) => ({ amount: lineAmount(l.qty, l.price), rate: rates.get(l.itemId)! })), !!s.cstate && s.cstate !== s.ostate)
     const v = await postVoucher(t, {
       orgId: u.org_id, branchId: s.branch_id, type: 'Credit Note', day, userId: u.id, partyLedgerId: to,
       narration: `Goods returned on bill ${s.invoice_no}${s.cname ? ' by ' + s.cname : ''}, ${refund === 'account' ? 'credited to their account' : 'refunded ' + refund.toUpperCase()}${note ? ' · ' + note : ''}`,
@@ -591,7 +595,7 @@ export async function returnSale(u: User, saleId: number, lines: { itemId: numbe
 export async function returnPurchase(u: User, p: { branchId: number; supplierId: number; lines: { itemId: number; qty: number; rate: number }[]; refundAccountId?: number; note?: string }) {
   canBook(u)
   if (u.branch_id && u.branch_id !== p.branchId) throw new OpError(`You can only send back stock from ${u.branch}.`)
-  if (!p.lines.length || p.lines.some((l) => !Number.isInteger(l.qty) || l.qty <= 0 || !(l.rate > 0))) throw new OpError('Each item needs a quantity and a rate.')
+  if (!p.lines.length || p.lines.some((l) => !(l.qty > 0) || !(l.rate > 0))) throw new OpError('Each item needs a quantity and a rate.')
   const day = today()
   return tx(async (t) => {
     await branchOk(u, p.branchId, t)
@@ -602,20 +606,22 @@ export async function returnPurchase(u: User, p: { branchId: number; supplierId:
     for (const l of p.lines) {
       const it = items.find((i) => i.id === l.itemId)
       if (!it) throw new OpError('Unknown item.')
+      const bad = qtyProblem(it, l.qty)
+      if (bad) throw new OpError(bad)
       if (it.stock < l.qty) throw new OpError(`Only ${it.stock} ${it.unit} of ${it.name} in stock to send back.`)
     }
-    const total = p.lines.reduce((a, l) => a + Math.round(l.qty * l.rate), 0)
+    const total = p.lines.reduce((a, l) => a + lineAmount(l.qty, l.rate), 0)
     const rid = await run('INSERT INTO returns (org_id, kind, branch_id, supplier_id, day, total, refund, user_id, note) VALUES (?,?,?,?,?,?,?,?,?)',
       [u.org_id, 'purchase', p.branchId, sup.id, day, total, p.refundAccountId ? 'refund' : 'account', u.id, p.note || null], t)
     for (const l of p.lines) {
       await run('INSERT INTO return_items (return_id, item_id, qty, price) VALUES (?,?,?,?)', [rid, l.itemId, l.qty, l.rate], t)
-      await run('UPDATE stock SET qty = qty - ? WHERE item_id=? AND branch_id=?', [l.qty, l.itemId, p.branchId], t)
+      await run('UPDATE stock SET qty = ROUND(qty - ?, 3) WHERE item_id=? AND branch_id=?', [l.qty, l.itemId, p.branchId], t)
       await run('INSERT INTO stock_moves (org_id, item_id, branch_id, day, type, qty, ref, user_id) VALUES (?,?,?,?,?,?,?,?)',
         [u.org_id, l.itemId, p.branchId, day, 'purchase_return', -l.qty, `Returned to ${sup.name}`, u.id], t)
     }
     const L = await ledgerMap(u.org_id, t)
     const from = p.refundAccountId ? (await account(u, p.refundAccountId, t)).id : L.supplier(sup.id)
-    const gl = gstLines(L, 'Purchase', p.lines.map((l) => ({ amount: Math.round(l.qty * l.rate), rate: items.find((i) => i.id === l.itemId)!.gst_rate })), sup.state !== sup.ostate)
+    const gl = gstLines(L, 'Purchase', p.lines.map((l) => ({ amount: lineAmount(l.qty, l.rate), rate: items.find((i) => i.id === l.itemId)!.gst_rate })), sup.state !== sup.ostate)
     const v = await postVoucher(t, {
       orgId: u.org_id, branchId: p.branchId, type: 'Debit Note', day, userId: u.id, partyLedgerId: L.supplier(sup.id),
       narration: `Goods returned to ${sup.name}${p.refundAccountId ? ', refund received' : ', adjusted against what we owe'}${p.note ? ' · ' + p.note : ''}`,
@@ -648,8 +654,8 @@ export async function addItem(u: User, i: ItemIn) {
   const name = i.name.trim().replace(/\s+/g, ' ')
   if (name.length < 2) throw new OpError('Enter the item name.')
   if (!RATES.includes(i.gstRate)) throw new OpError('Pick a GST rate: 0, 5, 18 or 40%.')
-  if (!Number.isInteger(i.price) || i.price <= 0) throw new OpError('Enter the selling price.')
-  if (!Number.isInteger(i.cost) || i.cost < 0) throw new OpError('Enter the purchase price (it can be 0 if unknown).')
+  if (!isRate(i.price) || i.price <= 0) throw new OpError('Enter the selling price.')
+  if (!isRate(i.cost)) throw new OpError('Enter the purchase price (it can be 0 if unknown).')
   if (i.cost > i.price) throw new OpError('The purchase price is higher than the selling price. Check both.')
   const hsn = (i.hsn ?? '').trim()
   if (hsn && !/^\d{4,8}$/.test(hsn)) throw new OpError('HSN is 4 to 8 digits.')
@@ -670,8 +676,8 @@ export async function editItem(u: User, itemId: number, i: ItemEdit) {
   if (u.role !== 'owner' && u.role !== 'family' && u.role !== 'manager') throw new OpError('Only the family or a manager can change items.')
   const it = await one<any>('SELECT * FROM items WHERE id=? AND org_id=?', [itemId, u.org_id])
   if (!it) throw new OpError('Unknown item.')
-  if (!Number.isInteger(i.price) || i.price <= 0) throw new OpError('Enter the selling price.')
-  if (!Number.isInteger(i.cost) || i.cost < 0) throw new OpError('Enter the purchase price (it can be 0 if unknown).')
+  if (!isRate(i.price) || i.price <= 0) throw new OpError('Enter the selling price.')
+  if (!isRate(i.cost)) throw new OpError('Enter the purchase price (it can be 0 if unknown).')
   if (i.cost > i.price) throw new OpError('The purchase price is higher than the selling price. Check both.')
   const hsn = (i.hsn ?? '').trim()
   if (hsn && !/^\d{4,8}$/.test(hsn)) throw new OpError('HSN is 4 to 8 digits.')

@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { useState, useTransition } from 'react'
 import { PackagePlus, X } from 'lucide-react'
 import { bookAddItem } from '@/app/actions'
-import { rupees } from '@/lib/format'
+import { decimal } from '@/lib/format'
 
 export const RATES = [0, 5, 18, 40] // 12% and 28% ended on 22 Sep 2025
 
@@ -34,10 +34,10 @@ export function NewItem({ categories, name0 = '', onAdded, label = 'New item' }:
         ) : (
           <form className="mt-3 space-y-3" onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); start(async () => {
             setErr('')
-            const r = await bookAddItem({ name: f.name, category: f.category, unit: f.unit, hsn: f.hsn, gstRate: +f.gst, cost: rupees(f.cost), price: rupees(f.price), aliases: f.aliases })
+            const r = await bookAddItem({ name: f.name, category: f.category, unit: f.unit, hsn: f.hsn, gstRate: +f.gst, cost: decimal(f.cost, 2), price: decimal(f.price, 2), aliases: f.aliases })
             if (!r.ok) return setErr(r.error)
             const it = r.data as { id: number; name: string }
-            if (onAdded) { onAdded({ ...it, unit: f.unit.trim() || 'pc', gst_rate: +f.gst, cost: rupees(f.cost), price: rupees(f.price), aliases: f.aliases.toLowerCase() }); return close() }
+            if (onAdded) { onAdded({ ...it, unit: f.unit.trim() || 'pc', gst_rate: +f.gst, cost: decimal(f.cost, 2), price: decimal(f.price, 2), aliases: f.aliases.toLowerCase() }); return close() }
             setDone(it)
           }) }}>
             <label className="block text-[13px] font-medium">Item name<input autoFocus value={f.name} onChange={set('name')} className="input mt-1" placeholder="Asian Paints Apex 10L White" /></label>
@@ -47,7 +47,7 @@ export function NewItem({ categories, name0 = '', onAdded, label = 'New item' }:
               <label className="block text-[13px] font-medium">Unit<input value={f.unit} onChange={set('unit')} className="input mt-1" placeholder="bag, pc, kg, box" /></label>
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <label className="block text-[13px] font-medium">Selling price (₹, with GST)<input value={f.price} onChange={set('price')} inputMode="numeric" className="input num mt-1" /></label>
+              <label className="block text-[13px] font-medium">Selling price (₹, with GST)<input value={f.price} onChange={set('price')} inputMode="decimal" className="input num mt-1" /></label>
               <label className="block text-[13px] font-medium">Purchase price (₹, with GST)<input value={f.cost} onChange={set('cost')} inputMode="numeric" className="input num mt-1" /></label>
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -58,7 +58,7 @@ export function NewItem({ categories, name0 = '', onAdded, label = 'New item' }:
               <input value={f.aliases} onChange={set('aliases')} className="input mt-1" placeholder="apex white, safed apex" /></label>
             <p className="text-[12px] text-muted">These names let staff bill it by voice or WhatsApp.</p>
             {err && <p role="alert" className="rounded-[8px] bg-bahi-soft p-2.5 text-[13px] text-bahi">{err}</p>}
-            <button className="btn btn-primary w-full" disabled={pending || f.name.trim().length < 2 || !rupees(f.price)}>{pending ? 'Adding…' : 'Add item'}</button>
+            <button className="btn btn-primary w-full" disabled={pending || f.name.trim().length < 2 || !decimal(f.price, 2)}>{pending ? 'Adding…' : 'Add item'}</button>
           </form>
         )}
       </div>
