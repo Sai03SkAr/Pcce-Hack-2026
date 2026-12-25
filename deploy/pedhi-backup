@@ -1,0 +1,12 @@
+#!/bin/bash
+# A checked copy of the whole database, every hour. Kept here for 7 days, and in Cloudflare R2 once "r2" is set up in rclone.
+set -euo pipefail
+mkdir -p -m 700 /var/backups/pedhi && cd /var/backups/pedhi
+[ -f /var/lib/pedhi/pedhi.db ] || { echo "$(date -u '+%F %H:%M') no database yet"; exit 0; }
+f=pedhi-$(date -u +%Y%m%d-%H%M%S).db
+sqlite3 -cmd '.timeout 20000' /var/lib/pedhi/pedhi.db ".backup '$f'"
+[ "$(sqlite3 "$f" 'pragma integrity_check')" = ok ] || { echo "BACKUP DAMAGED: $f"; exit 1; }
+gzip "$f"
+if rclone listremotes | grep -q '^r2:$'; then rclone copy "$f.gz" r2:pedhi-backups; where="here and in R2"; else where="on this server only"; fi
+find . -name 'pedhi-*.db.gz' -mtime +7 -delete
+echo "$(date -u '+%F %H:%M') $f.gz saved $where"

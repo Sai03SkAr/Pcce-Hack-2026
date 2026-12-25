@@ -1,0 +1,19 @@
+#!/bin/bash
+# Puts a backup back: pedhi-restore pedhi-20270101-050500.db.gz   (or: pedhi-restore latest)
+# The current data is set aside first, never deleted.
+set -euo pipefail
+cd /var/backups/pedhi
+f=${1:?Which backup? pedhi-restore latest, or a file name}
+[ "$f" = latest ] && f=$(ls -1 pedhi-*.db.gz | tail -1)
+[ -f "$f" ] || rclone copy "r2:pedhi-backups/$f" .
+t=$(mktemp); trap 'rm -f "$t"' EXIT
+gunzip -c "$f" > "$t"
+[ "$(sqlite3 "$t" 'pragma integrity_check')" = ok ] || { echo "That backup is damaged. Nothing was changed."; exit 1; }
+systemctl stop pedhi
+old=/var/lib/pedhi/before-restore-$(date -u +%Y%m%d-%H%M%S).db
+[ -f /var/lib/pedhi/pedhi.db ] && mv /var/lib/pedhi/pedhi.db "$old"
+rm -f /var/lib/pedhi/pedhi.db-*
+install -o pedhi -g pedhi -m 600 "$t" /var/lib/pedhi/pedhi.db
+systemctl start pedhi
+for _ in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:3100/login && { echo "Restored $f. The data from before is in $old"; exit 0; }; sleep 1; done
+echo "Restored, but Pedhi did not start. See: journalctl -u pedhi -n 50"; exit 1

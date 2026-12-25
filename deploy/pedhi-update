@@ -1,0 +1,17 @@
+#!/bin/bash
+# Gets the newest code, builds it, and goes back to the old version by itself if the new one doesn't start.
+set -euo pipefail
+ROOT=/opt/pedhi
+cd "$ROOT"
+pedhi-backup
+old=$(git rev-parse HEAD)
+build() { (cd "$ROOT/pedhi" && npm ci --no-audit --no-fund --loglevel=error && npm run build >/tmp/pedhi-build.log 2>&1 && chown -R pedhi:pedhi .next); }
+up() { systemctl restart pedhi; for _ in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:3100/login && return 0; sleep 1; done; return 1; }
+git pull -q --ff-only
+[ "$(git rev-parse HEAD)" = "$old" ] && { echo "Already up to date."; exit 0; }
+if build && up; then echo "Updated to $(git log -1 --format='%h %s')"; exit 0; fi
+echo "The new version did not work. Going back."
+tail -20 /tmp/pedhi-build.log || true
+git reset -q --hard "$old"
+build && up && echo "Back on the old version. Your data is untouched."
+exit 1
