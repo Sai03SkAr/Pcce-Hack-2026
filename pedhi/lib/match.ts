@@ -84,7 +84,8 @@ export function parseMessage(raw: string, cat: Catalogue): Parsed {
   const brands: { name: string; qty: number; unit: string }[] = []
   const lines = found.hits.flatMap((h) => {
     const brand = new RegExp(`(?:^|\\s)${NUM}\\s*(${UNIT})?\\s+(?!${UNIT}\\b)([a-z]{3,}(?: [a-z]{3,})?)\\s*$`).exec(text.slice(0, h.index))
-    if (brand && !/\b(wala|wali|aur|and|more|aaya|ka|ki|ke|of)\b/.test(brand[3])) {
+    const words = new Set(norm(h.row.name).split(' ')) // "cotton" before "shirt" is no other brand when the item is Cotton Shirt
+    if (brand && !brand[3].split(' ').every((w) => words.has(w)) && !/\b(wala|wali|aur|and|more|aaya|ka|ki|ke|of)\b/.test(brand[3])) {
       brands.push({ qty: +brand[1], unit: (brand[2] ?? h.row.unit).replace(/^bori$/, 'bag').replace(/s$/, ''), name: `${brand[3]} ${named.slice(h.index, h.index + h.length)}` })
       text = blank(text, brand.index, h.index + h.length - brand.index)
       return []

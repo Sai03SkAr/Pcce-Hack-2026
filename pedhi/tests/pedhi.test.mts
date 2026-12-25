@@ -809,6 +809,7 @@ test('loose goods: 1.5 kg and ₹42.50 bill, return and report to the exact rupe
   assert.deepEqual(read('dedh kilo sugar cash'), [[sugar, 1.5]])
   assert.deepEqual(read('500 gram cheeni aur 2 bag atta'), [[sugar, 0.5], [atta, 2]])
   assert.deepEqual(read('sugar 2.25 kg'), [[sugar, 2.25]])
+  assert.deepEqual(parseMessage('1 cotton shirt cash', { items: [{ id: 9, name: 'Cotton Shirt (men)', aliases: 'shirt', unit: 'pc', price: 799 }], customers: [] }).lines.map((l) => [l.itemId, l.qty]), [[9, 1]])
   const bill = await handleInbound(nita, 'dhai kilo sugar cash')
   assert.match(bill.reply, /2\.5 kg Sugar/); assert.match(bill.reply, /Total ₹106/)
 })
