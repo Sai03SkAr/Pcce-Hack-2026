@@ -1,14 +1,14 @@
 # Taking Pedhi live
 
-How to put Pedhi on the internet, get real shops using it, and learn whether the market wants it. Written 25 December 2026, after a full test of the app.
+How to put Pedhi on the internet, get real shops using it, and learn whether the market wants it. Updated 26 December 2026, after a full test of the app and a practice install on a blank Ubuntu server.
 
 ## The short version
 
 1. **Start with 3 to 5 shops you know**, not a public launch. Run them for four weeks.
 2. **One small server in Bangalore is enough.** About **$12 a month** (roughly ₹1,100 at ₹90 to the dollar; check today's rate), plus a domain name.
-3. **Launch without real WhatsApp first.** Billing, stock, udhaar, books and the in-app WhatsApp screen all work without it. Reminders open in the shop's own WhatsApp with one tap, for free.
+3. **Launch without real WhatsApp first.** Billing, stock, udhaar and books all work without it. Bills and reminders open in the shop's own WhatsApp with one tap, for free.
 4. **A chartered accountant must check the GST and books before any shop files a return from Pedhi.** This has not happened yet.
-5. Open sign-ups to strangers only after the pilot, once mobile numbers are verified by OTP.
+5. **Only people with your invite code can sign up.** Open it to everyone after the pilot, once mobile numbers are checked by OTP.
 
 ---
 
@@ -16,18 +16,20 @@ How to put Pedhi on the internet, get real shops using it, and learn whether the
 
 **Ready for a small pilot with shops you support personally. Not ready for open sign-up or for filing GST returns unchecked.**
 
-### What was tested on 25 December 2026
+### What was tested
 
 | Check | Result |
 |---|---|
-| Automated tests of the rules (stock, udhaar, GST, books, permissions) | All 38 pass |
-| Every screen opened as all five roles, on a laptop and a phone size | 526 page loads, no errors |
-| A new grocery shop in Pune, from sign-up to day close, in a real browser | All 23 steps work |
-| The Naik Traders demo story, with four people signed in at once | All 16 steps work |
+| Automated tests of the rules (stock, udhaar, GST, books, permissions) | All 41 pass |
+| Every screen opened as all five roles, on a laptop and a phone size | 318 page loads, no errors |
+| Five new shops at the same time (grocery, cloth, hardware, pharmacy, wholesale), in four states | All 55 steps work |
+| A Pune shop from sign-up to day close, and a second shop trying to see its data | All 23 steps work |
+| The Naik Traders demo story, four people signed in at once | All 16 steps work |
+| 60 people billing at the same moment | 600 bills in one second, stock exact, no bill number repeated |
+| The server set-up in section 4, on a blank Ubuntu 24.04 machine | Works, including a reboot, a restore, an update, and a broken update that undid itself |
 | The AI (Groq): questions, a Hinglish message, the morning brief | Works |
-| Back up a running server, restore it, sign in | Works |
 
-Not tested: a real phone, real WhatsApp messages (Meta's token has expired), importing the files into real TallyPrime, and the server commands in section 4 on a real server.
+Not tested: a real phone, a real receipt printer, real WhatsApp messages (Meta's token has expired), importing into real TallyPrime, a real domain name, and Cloudflare R2.
 
 ### Problems found and fixed in this test
 
@@ -40,11 +42,23 @@ These did not show in the demo, but would have hurt real shops.
 | A shop outside Goa charged the wrong GST type (IGST) to local customers | Uses the shop's own state |
 | Demo cement and new items used 28% and 12% GST, which ended in September 2025 | 0, 5, 18 and 40% |
 | After cancelling a bill, a later bill could repeat an old number | Numbers are never reused |
-| Typing 10.50 saved ₹1,050 | Saves ₹11 (Pedhi works in whole rupees) |
+| Typing 10.50 saved ₹1,050 | Prices can have paise; the line on the bill rounds to a whole rupee |
 | A new shop's stock purchase could land in the demo's branch | Always the shop's own branch |
 | Item prices, GSTIN and UPI ID could not be changed after setup | Editable (Stock → item → Prices, and People) |
 | Someone who left the job could not be removed | People → Remove; they are signed out at once |
 | UPI bills failed in a shop with no bank account | A clear message says what to add |
+| No 1.5 kg or 2.25 metres | Works for goods sold by weight, length or volume; "dedh kilo" and "500 gram" too |
+| A cancelled bill vanished | It stays listed under Sales → Cancelled, with who cancelled it |
+| On some dates the demo lost its main story | The demo is the same on every date |
+| A fresh server install failed while building | Fixed, and checked on a blank machine |
+
+### Added for the pilot
+
+- **Send a bill on WhatsApp** from the shop's own number, and **print it on an 80 or 58 mm receipt roll**.
+- Edit a customer's name, number or GSTIN. Add a branch later.
+- **Tell us what to improve**, in every shop's menu: a face and a few words.
+- **Pilot shops**, a page only you can open: bills per day for each shop, who is using it, and everything they said, with a Reply button. It shows counts only, never their money.
+- An invite code, a privacy page, a terms page, and a tick-box for both at sign-up.
 
 ### What Pedhi can't do yet
 
@@ -52,16 +66,15 @@ Choose first shops that don't need these.
 
 | Limit | What it means |
 |---|---|
-| **Whole quantities only** | No 1.5 kg or 2.25 metres. Loose grocery, cloth by the metre and vegetables don't fit |
-| **Whole rupees only** | No ₹10.50 prices |
-| No barcode scanner or thermal-printer layout | Bills print on normal paper from the browser |
+| Bill totals are in whole rupees | A ₹10.50 item sold alone bills as ₹11 |
+| No barcode scanner | Items are found by typing, tapping or speaking |
 | No e-invoice or e-way bill | Shops with yearly turnover of ₹5 crore or more must issue e-invoices |
 | No composition-scheme bills | Regular GST shops, or shops without GST, only |
 | No OTP | Pedhi can't prove a mobile number belongs to the person signing up |
 | Needs internet | No offline billing |
 | One shop can't be restored alone | A restore brings back the whole server |
 
-**Good first shops:** hardware, building materials, electricals, paint, and wholesalers who sell by the bag, box or carton.
+**Good first shops:** hardware, building materials, electricals, paint, cloth, grocery, and wholesalers.
 
 ---
 
@@ -79,11 +92,11 @@ You set up each shop yourself. No real WhatsApp and no charge. Move on only when
 
 ### Stage 2: Real WhatsApp, and first payments (10 to 20 shops)
 
-Connect a proper WhatsApp number (section 6). Start charging. Publish a privacy policy and terms (section 7).
+Connect a proper WhatsApp number (section 6). Start charging. Have a lawyer read the privacy and terms pages (section 7).
 
 ### Stage 3: Open sign-up
 
-Needs OTP, a limit on how many sign-ups one person can make, a person answering support, and the decimal quantities above if you want grocery and cloth shops.
+Needs OTP, a limit on how many sign-ups one person can make, and a person answering support.
 
 ---
 
@@ -106,169 +119,70 @@ AWS Lightsail in Mumbai has the same 2 GB size for the same $12.
 
 ## 4. Put it on a server
 
-Do this once, in order. The commands are standard, but **they have not been run on a real server yet**, so do a full rehearsal before the first shop. Replace `pedhi.example.in` with your domain everywhere.
+Five steps, once. This was practised on a blank Ubuntu machine, where the install itself took about 2 and a half minutes.
 
 ### Step 1. Make new keys
 
-The Groq key, Meta app secret and Twilio tokens were pasted into a chat during the hackathon. Treat them as leaked: create new ones on each website and delete the old ones. They were never saved in GitHub (checked).
+The Groq key, Meta app secret and Twilio tokens were pasted into a chat during the hackathon. Treat them as leaked: create new ones and delete the old ones. They were never saved in GitHub (checked). For the pilot you only need Groq.
 
-### Step 2. Put the latest code on GitHub
+### Step 2. Create the server and point your domain at it
 
-All work since 14 November, 11:54 is only on Sai's Mac. Nothing below works until it is pushed.
+1. In DigitalOcean: **Create → Droplet → Bangalore → Ubuntu 24.04 → Basic, 2 GB**. Choose an SSH key, not a password.
+2. At the company where you bought the domain, add an **A record** with the server's IP address.
+3. Turn on two-step login for DigitalOcean, GitHub, Cloudflare and the domain company.
 
-### Step 3. Create the server
+### Step 3. Let the server read the code
 
-In DigitalOcean: **Create → Droplet → Bangalore → Ubuntu 24.04 → Basic, 2 GB**. Sign in with an SSH key, not a password. Turn on two-step login for DigitalOcean, GitHub, Cloudflare and the domain company.
-
-At the domain company, add an **A record** pointing your domain to the server's IP address.
-
-### Step 4. Install what Pedhi needs
-
-Connect with `ssh root@SERVER_IP`, then:
+The code is private, so give the server a read-only key. Connect with `ssh root@SERVER_IP`, then:
 
 ```bash
-apt update && apt -y upgrade
-apt -y install git caddy sqlite3 rclone unattended-upgrades
-curl -fsSL https://deb.nodesource.com/setup_24.x | bash -
-apt -y install nodejs
-ufw allow OpenSSH && ufw allow 80 && ufw allow 443 && ufw --force enable
-adduser --system --group --home /var/lib/pedhi pedhi
+ssh-keygen -q -t ed25519 -f /root/.ssh/id_ed25519 -N "" && cat /root/.ssh/id_ed25519.pub
 ```
 
-### Step 5. Download Pedhi
+Copy the line it prints into GitHub: **repo → Settings → Deploy keys → Add** (leave "write access" off).
 
-The code is private, so give the server a read-only key:
+### Step 4. Install Pedhi
+
+Put your own domain in the last line:
 
 ```bash
-ssh-keygen -t ed25519 -f /root/.ssh/id_ed25519 -N ""
-cat /root/.ssh/id_ed25519.pub
+git clone -b go-live git@github.com:Sai03SkAr/Pcce-Hack-2026.git /opt/pedhi
+bash /opt/pedhi/deploy/setup.sh pedhi.example.in
 ```
 
-Copy the line it prints into GitHub: **repo → Settings → Deploy keys → Add** (leave "write access" off). Then:
+It asks three things: **your mobile number** (it opens the Pilot shops page), **a number shops can call**, and **the Groq key**. Then it installs everything, opens only the web ports, turns on https, starts Pedhi now and after every reboot, and begins hourly backups. At the end it prints your address and your **invite code**.
 
-```bash
-git clone git@github.com:Sai03SkAr/Pcce-Hack-2026.git /opt/pedhi
-cd /opt/pedhi/pedhi && npm ci && npm run build
-chown -R pedhi:pedhi /opt/pedhi/pedhi/.next
-```
+Now open the address, set up your own shop with that same mobile number, and check that **Pilot shops** is in the menu.
 
-### Step 6. Settings
+> The set-up writes `PEDHI_DEMO=off` in `/etc/pedhi.env`. Never remove it. Without it the server loads the Naik Traders demo, whose passwords are in our documents.
 
-Create `/etc/pedhi.env` with `nano /etc/pedhi.env`:
+### Step 5. Send backups off the server
 
-```ini
-PEDHI_DEMO=off
-DATABASE_URL=file:/var/lib/pedhi/pedhi.db
-PUBLIC_URL=https://pedhi.example.in
-GROQ_API_KEY=your-new-key
-CRON_SECRET=a-long-random-text
-```
-
-Run `openssl rand -hex 32` to get the random text. Then lock the file: `chmod 600 /etc/pedhi.env`.
-
-> **`PEDHI_DEMO=off` is the most important line.** Without it, the server creates the Naik Traders demo, whose passwords are printed in our documents, and shows a reset button that erases every shop.
-
-### Step 7. Keep it running
-
-Create `/etc/systemd/system/pedhi.service`:
-
-```ini
-[Unit]
-Description=Pedhi
-After=network-online.target
-
-[Service]
-User=pedhi
-WorkingDirectory=/opt/pedhi/pedhi
-EnvironmentFile=/etc/pedhi.env
-Environment=NODE_ENV=production
-ExecStart=/usr/bin/npx next start -H 127.0.0.1 -p 3100
-Restart=always
-
-[Install]
-WantedBy=multi-user.target
-```
-
-```bash
-systemctl daemon-reload && systemctl enable --now pedhi
-systemctl status pedhi
-```
-
-### Step 8. Turn on https
-
-Replace everything in `/etc/caddy/Caddyfile` with:
-
-```
-pedhi.example.in {
-    reverse_proxy 127.0.0.1:3100
-}
-```
-
-Run `systemctl reload caddy`. Caddy gets and renews the certificate itself. Sign-in only works over https on a live server, so don't skip this.
-
-### Step 9. Back up every hour, off the server
-
-In Cloudflare: **R2 → Create bucket** `pedhi-backups`, then create an API token with read and write access to that bucket only. On the server:
+Until you do this, a lost server means lost data. In Cloudflare: **R2 → Create bucket** named `pedhi-backups`, add a lifecycle rule that deletes files after 90 days, and create an API token with read and write access to that bucket only. On the server, with your own values:
 
 ```bash
 rclone config create r2 s3 provider=Cloudflare access_key_id=KEY secret_access_key=SECRET endpoint=https://ACCOUNT_ID.r2.cloudflarestorage.com no_check_bucket=true
-```
-
-Create `/usr/local/bin/pedhi-backup`:
-
-```bash
-#!/bin/bash
-set -euo pipefail
-mkdir -p /var/backups/pedhi && cd /var/backups/pedhi
-f=pedhi-$(date -u +%Y%m%d-%H%M).db
-sqlite3 /var/lib/pedhi/pedhi.db ".backup '$f'"
-[ "$(sqlite3 "$f" 'pragma integrity_check')" = ok ]
-gzip "$f"
-rclone copy "$f.gz" r2:pedhi-backups
-find . -name '*.gz' -mtime +7 -delete
-```
-
-Run `chmod 700 /usr/local/bin/pedhi-backup`, then `pedhi-backup` once by hand, and check the file appears in R2. In the bucket's settings, add a lifecycle rule that deletes files after 90 days. Then run `crontab -e` and add:
-
-```
-5 * * * * /usr/local/bin/pedhi-backup
-30 4 * * * . /etc/pedhi.env; curl -fsS -H "Authorization: Bearer $CRON_SECRET" http://127.0.0.1:3100/api/cron/reminders
-```
-
-The second line runs automatic udhaar reminders at 10:00 am India time. Leave it out until real WhatsApp works.
-
-**Restore drill.** A backup you have never restored is only a hope. Do this once now, and once a month:
-
-```bash
-rclone copy r2:pedhi-backups/FILE.db.gz /tmp/ && gunzip /tmp/FILE.db.gz
-systemctl stop pedhi
-mv /var/lib/pedhi/pedhi.db /var/lib/pedhi/before-restore.db
-rm -f /var/lib/pedhi/pedhi.db-*
-install -o pedhi -g pedhi -m 600 /tmp/FILE.db /var/lib/pedhi/pedhi.db
-systemctl start pedhi
-```
-
-### Step 10. Check before any shop touches it
-
-- [ ] `https://your-domain/login` opens with a padlock and shows **no** Naik Traders people.
-- [ ] Set up a test shop, make a bill, print it, cancel it, and close the day.
-- [ ] Sign in on an Android phone and an iPhone, and add Pedhi to the home screen.
-- [ ] Restart the server with `reboot`. Pedhi comes back by itself with the data intact.
-- [ ] The restore drill worked.
-- [ ] A free uptime monitor is watching the address and messages you when it's down.
-- [ ] Delete the test data: stop Pedhi, delete `/var/lib/pedhi/pedhi.db`, start Pedhi.
-
-### Updating Pedhi later
-
-Do it at night. Try the change on your Mac first, with `npm test`.
-
-```bash
 pedhi-backup
-cd /opt/pedhi && git pull && cd pedhi && npm ci && npm run build
-chown -R pedhi:pedhi .next && systemctl restart pedhi
 ```
 
-If the update breaks something: `git checkout PREVIOUS_COMMIT`, then build and restart again.
+It should say "saved here and in R2".
+
+### Check before any shop touches it
+
+- [ ] The address opens with a padlock, and shows **no** Naik Traders people.
+- [ ] Make a bill, send it on WhatsApp, print it, cancel it, close the day.
+- [ ] Sign in on an Android phone and an iPhone, and add Pedhi to the home screen.
+- [ ] Run `pedhi-restore latest`. Your data is still there.
+- [ ] A free uptime monitor is watching the address and messages you when it's down.
+
+### Commands you'll use later
+
+| To do this | Run |
+|---|---|
+| Get the newest version. If it doesn't start, it goes back to the old one by itself | `pedhi-update` |
+| Back up now (it also runs every hour) | `pedhi-backup` |
+| Put back the last backup. Today's data is set aside, not deleted | `pedhi-restore latest` |
+| Change a setting | `nano /etc/pedhi.env`, then `systemctl restart pedhi` |
 
 ### Showing the demo to a new customer
 
@@ -278,7 +192,7 @@ Use the laptop, never the live server. Keep WhatsApp keys **off** there: the dem
 
 ## 5. Starting a shop
 
-Sit with the owner. It goes much better than sending a link.
+Give each owner [TRY_PEDHI.pdf](TRY_PEDHI.pdf), and sit with them for the first hour. It goes much better than only sending a link.
 
 1. **Set up your business:** type of shop, state, GSTIN, branches. The state can't be changed later, because it decides the tax on every bill.
 2. **People:** add the UPI ID, then each person with their own mobile number and role. No shared logins.
@@ -295,9 +209,9 @@ Give them one phone number for help, and visit or call every day in week 1.
 
 | Number | Where | Good sign |
 |---|---|---|
-| Days with bills, per shop, per week | Sales | 6 of 6 |
+| Days with bills, per shop, per week | Pilot shops | 6 of 6 |
 | Share of real bills entered | Ask the owner | Nearly all by week 2 |
-| People using it, not only the owner | Activity | 2 or more |
+| People using it, not only the owner | Pilot shops | 2 or more |
 | Cash difference at day close | Day close | Small, and explained |
 | Udhaar collected after reminders | Udhaar | Rising |
 
@@ -307,7 +221,7 @@ Each week ask: *What did you go back to paper for? What would you miss if I took
 
 ## 6. Real WhatsApp (stage 2)
 
-**What works without it:** the Remind button opens the shop's own WhatsApp with the message and payment link ready. Free, and nothing to set up.
+**What works without it:** bills and reminders open in the shop's own WhatsApp, with the text and payment link ready. Free, and nothing to set up.
 
 **What real WhatsApp adds:** staff bill by messaging Pedhi's number, and the 7 am brief arrives by itself.
 
@@ -316,7 +230,7 @@ Each week ask: *What did you go back to paper for? What would you miss if I took
 3. Add these to `/etc/pedhi.env` and restart: `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`.
 4. In Meta, set the webhook to `https://your-domain/api/whatsapp` and subscribe to **messages**.
 
-**Needs building first: message templates.** WhatsApp only allows ordinary text within 24 hours of the person's last message to you. The 7 am brief and automatic reminders usually fall outside that, so they need templates approved by Meta, and Pedhi doesn't send templates yet. Until then, leave automatic reminders off.
+**Needs building first: message templates.** WhatsApp only allows ordinary text within 24 hours of the person's last message to you. The 7 am brief and automatic reminders usually fall outside that, so they need templates approved by Meta, and Pedhi doesn't send templates yet. Until then, leave automatic reminders off. Once templates work, add this line to `/etc/cron.d/pedhi` to send them at 10:00 am: `30 4 * * * root . /etc/pedhi.env; curl -fsS -H "Authorization: Bearer $CRON_SECRET" http://127.0.0.1:3100/api/cron/reminders`
 
 **Cost.** Since 1 October 2026 Meta charges for ordinary replies too, after 1,000 free ones a month per number. News reports put India's rate at about ₹0.115 a message, for replies and for utility templates like reminders. Check Meta's rate card before you set prices. Every WhatsApp bill takes at least two replies, so a busy shop uses the free thousand quickly.
 
@@ -334,12 +248,11 @@ This is a checklist to take to a CA and a lawyer, not legal advice.
 - [ ] Import the Tally files into a **copy** of a company in TallyPrime. This has never been tried with real Tally.
 - [ ] Confirm the bill has everything GST needs: number, date, GSTINs, HSN, tax split.
 - [ ] Ask whether tax rounded to whole rupees is acceptable for the shop.
-- [ ] Ask about the edit log. Pedhi records who did what under Activity, but a cancelled bill is deleted, not kept as "cancelled". Companies must use software with a full edit log, so keep to proprietors and small partnerships for now, and ask your CA what GST expects of them.
+- [ ] Ask about the edit log. Pedhi records who did what under Activity and keeps every cancelled bill. Companies must use software with a full edit log, so keep to proprietors and small partnerships for now, and ask your CA whether this is enough for them.
 
 **Privacy.** Pedhi holds customers' names, mobile numbers and debts. India's data-protection rules were notified in November 2025, and the main duties (clear notice, consent, security, reporting a leak within 72 hours) apply from May 2027. Do these now:
-- [ ] A one-page privacy policy: what you keep, why, where, and how to get it deleted.
-- [ ] Say plainly that typed questions and messages go to Groq, an outside AI company, and may contain customer names. A shop that objects needs a server without the AI key.
-- [ ] A short agreement with each pilot shop: free trial, their data is theirs, they keep their old books, no promise that nothing will go wrong.
+- [ ] Read the **privacy** and **terms** pages at `/privacy` and `/terms`. They are first drafts in plain words. Check that you can keep each promise in them, such as deleting a shop's data within 30 days, and have a lawyer read them before you charge.
+- [ ] Tell each shop in person that messages and questions go to Groq, an outside AI company, and can contain customer names. A shop that objects needs a server without the AI key.
 
 **Your own business**
 - [ ] Decide who owns Pedhi among the team, and check the hackathon's rules on ownership.
@@ -363,9 +276,9 @@ The pitch prices are free for one shop, ₹499 a month for books, GST and WhatsA
 
 | When | Do |
 |---|---|
-| Daily | Check that today's backups are in R2. Read shops' messages |
+| Daily | Open **Pilot shops**: who billed, what they said. Check today's backups are in R2 |
 | Weekly | `journalctl -u pedhi --since "7 days ago" \| grep -i error` |
-| Monthly | Restore drill. `apt update && apt upgrade`, then reboot at night |
+| Monthly | `pedhi-restore latest` at night. `apt update && apt upgrade`, then reboot |
 
 | Problem | Do |
 |---|---|
@@ -387,10 +300,9 @@ cd /opt/pedhi/pedhi && set -a && . /etc/pedhi.env && set +a && npm run reset-pas
 
 1. **WhatsApp templates**, so the brief and reminders reach people.
 2. **OTP on sign-up and password reset**, needed before open sign-up.
-3. **Cancelled bills kept as "cancelled"** instead of deleted.
-4. **Decimal quantities and paise**, which open up grocery, cloth and pharmacy.
-5. **A thermal-printer bill**, the size most counters use.
-6. **Restore one shop** without touching the others.
+3. **Barcode scanning** with the phone camera.
+4. **Restore one shop** without touching the others.
+5. **Offline billing**, if shops lose internet often.
 
 Let the pilot reorder this list.
 
@@ -398,12 +310,11 @@ Let the pilot reorder this list.
 
 ## Your first week
 
-- [ ] Make new Groq, Meta and Twilio keys; delete the old ones.
-- [ ] Push the code to GitHub.
-- [ ] Buy the domain and create the server.
-- [ ] Do section 4 from start to finish, including the restore drill.
+- [ ] Make a new Groq key; delete the old Groq, Meta and Twilio ones.
+- [ ] Buy a domain and create the server (section 4, step 2).
+- [ ] Do steps 3 to 5, then the checklist.
+- [ ] Send five shops the address, the invite code and TRY_PEDHI.pdf.
 - [ ] Book an hour with a CA.
-- [ ] List 10 shops you know that sell by the bag, box or piece. Visit 5.
 
 ---
 
