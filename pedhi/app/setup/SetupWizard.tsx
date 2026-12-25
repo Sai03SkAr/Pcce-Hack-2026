@@ -9,10 +9,11 @@ type T = { id: string; label: string; hint: string; expiry: boolean; items: stri
 const ICON: Record<string, typeof Store> = { hardware: Hammer, kirana: ShoppingBasket, pharmacy: Pill, clothing: Shirt, electronics: Smartphone, wholesale: Truck, other: Store }
 const STEPS = ['Your business', 'About you', 'Branches', 'Items']
 
-export function SetupWizard({ types, states }: { types: T[]; states: string[] }) {
+export function SetupWizard({ needInvite, types, states }: { needInvite: boolean; types: T[]; states: string[] }) {
   const [step, setStep] = useState(0)
   const [kind, setKind] = useState('')
-  const [f, setF] = useState({ name: '', owner: '', phone: '', password: '', state: 'Goa', gstin: '', upi: '' })
+  const [f, setF] = useState({ name: '', owner: '', phone: '', password: '', state: '', gstin: '', upi: '', invite: '' })
+  const [agree, setAgree] = useState(false)
   const [show, setShow] = useState(false)
   const [branches, setBranches] = useState(['Main shop'])
   const [starter, setStarter] = useState(true)
@@ -22,7 +23,7 @@ export function SetupWizard({ types, states }: { types: T[]; states: string[] })
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value })
   const digits = f.phone.replace(/\D/g, '')
 
-  const can = [!!kind, f.name.trim().length > 1 && f.owner.trim().length > 1 && (digits.length === 10 || digits.length === 12) && f.password.length >= 6,
+  const can = [!!kind, f.name.trim().length > 1 && f.owner.trim().length > 1 && (digits.length === 10 || digits.length === 12) && f.password.length >= 6 && !!f.state,
     branches.some((b) => b.trim()), true][step]
   const next = () => { setErr(''); setStep(step + 1) }
   const finish = () => start(async () => {
@@ -81,7 +82,7 @@ export function SetupWizard({ types, states }: { types: T[]; states: string[] })
               <span className="relative mt-1 block"><input type={show ? 'text' : 'password'} value={f.password} onChange={set('password')} autoComplete="new-password" className="input pr-11" />
                 <button type="button" onClick={() => setShow(!show)} aria-label={show ? 'Hide password' : 'Show password'} className="absolute right-1.5 top-1/2 grid size-8 -translate-y-1/2 place-items-center text-muted hover:text-ink">{show ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</button></span></label>
             <div className="grid gap-4 sm:grid-cols-3">
-              <label className="block text-[13.5px] font-medium">State<select value={f.state} onChange={set('state')} className="input mt-1">{[...states, 'Other'].map((s) => <option key={s}>{s}</option>)}</select></label>
+              <label className="block text-[13.5px] font-medium">State<select value={f.state} onChange={set('state')} className="input mt-1"><option value="" disabled>Pick your state</option>{[...states, 'Other'].map((s) => <option key={s}>{s}</option>)}</select></label>
               <label className="block text-[13.5px] font-medium">GSTIN<span className="font-normal text-muted"> · optional</span><input value={f.gstin} onChange={(e) => setF({ ...f, gstin: e.target.value.toUpperCase() })} maxLength={15} className="input num mt-1" placeholder="30ABCDE1234F1Z5" /></label>
               <label className="block text-[13.5px] font-medium">UPI ID<span className="font-normal text-muted"> · optional</span><input value={f.upi} onChange={set('upi')} className="input mt-1" placeholder="shop@okhdfcbank" /></label>
             </div>
@@ -128,12 +129,20 @@ export function SetupWizard({ types, states }: { types: T[]; states: string[] })
           </section>
         )}
 
+        {step === 3 && (
+          <div className="mt-5 space-y-3">
+            {needInvite && <label className="block text-[13.5px] font-medium">Invite code<span className="font-normal text-muted"> · from the person who told you about Pedhi</span>
+              <input value={f.invite} onChange={set('invite')} className="input mt-1" autoCapitalize="none" /></label>}
+            <label className="flex items-start gap-2.5 text-[13.5px]"><input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} className="mt-1 size-4 accent-[var(--bahi)]" />
+              <span>I agree to the <Link href="/terms" target="_blank" className="font-semibold text-bahi">terms</Link> and the <Link href="/privacy" target="_blank" className="font-semibold text-bahi">privacy policy</Link>, and I will keep my own records while Pedhi is on trial.</span></label>
+          </div>
+        )}
         {err && <p role="alert" className="mt-5 rounded-[10px] bg-bahi-soft p-3 text-[13.5px] text-bahi">{err}</p>}
         <div className="mt-8 flex gap-2">
           {step > 0 && <button type="button" className="btn btn-lg" onClick={() => { setErr(''); setStep(step - 1) }} disabled={pending}><ArrowLeft className="size-4" />Back</button>}
           {step < 3
             ? <button type="button" className="btn btn-primary btn-lg ml-auto" onClick={next} disabled={!can}>Continue</button>
-            : <button type="button" className="btn btn-primary btn-lg ml-auto" onClick={finish} disabled={pending}>{pending ? 'Setting up…' : 'Create my pedhi'}</button>}
+            : <button type="button" className="btn btn-primary btn-lg ml-auto" onClick={finish} disabled={pending || !agree || (needInvite && !f.invite.trim())}>{pending ? 'Setting up…' : 'Create my pedhi'}</button>}
         </div>
       </div>
     </main>

@@ -817,3 +817,53 @@ test('demo: the story is the same on any date', async () => {
   const mapusa = (await computeInsights(1)).find((i) => i.key === 'sales:2')
   assert.match(mapusa!.title_en, /down 29%/)
 })
+
+test('pilot: cancelled bills stay on record, customers and branches can be changed, and only the invited sign up', async () => {
+  const { createBusiness } = await import('../lib/onboard')
+  const B = await import('../lib/books')
+  const { adjustStock } = await import('../lib/ops')
+  const P = await import('../lib/pilot')
+  const base = { kind: 'hardware', name: 'Invite Hardware', owner: 'Manoj Rane', phone: '9823066666', password: 'secret1', state: 'Goa', branches: ['Main'], starter: true }
+  process.env.PEDHI_INVITE = 'Pedhi-Five'
+  await assert.rejects(createBusiness(base), /invite code/)
+  await assert.rejects(createBusiness({ ...base, invite: 'guess' }), /invite code/)
+  const { orgId, userId } = await createBusiness({ ...base, invite: ' pedhi-five ' })
+  delete process.env.PEDHI_INVITE
+  const manoj = (await userById(userId))!
+  const main = (await one<any>('SELECT id FROM branches WHERE org_id=?', [orgId]))!.id
+  const [cement] = await q<any>('SELECT id FROM items WHERE org_id=? ORDER BY id', [orgId])
+  await adjustStock(manoj, cement.id, main, 20, 'adjust', 'count')
+  const c = await B.addCustomer(manoj, { name: 'Shetye Bros', branchId: main, creditLimit: 50000 })
+  const bill = await recordSale(manoj, { branchId: main, customerId: c.id, mode: 'credit', lines: [{ itemId: cement.id, qty: 2 }] })
+
+  // a name fix reaches the books, the old short name still works on WhatsApp, and tax already charged can't be rewritten
+  await B.editCustomer(manoj, c.id, { name: 'Shetye and Sons', phone: '9822044444', gstin: '30ABCDE1234F1Z5' })
+  assert.equal((await one<any>('SELECT name FROM ledgers WHERE customer_id=?', [c.id]))!.name, 'Shetye and Sons')
+  assert.equal(parseMessage('shetye ko 1 bori cement', await loadCatalogue(orgId)).customerId, c.id)
+  await assert.rejects(B.editCustomer(manoj, c.id, { name: 'Shetye and Sons', phone: '', gstin: '27ABCDE1234F1Z5' }), /already has bills taxed for Goa/)
+  await assert.rejects(B.editCustomer((await userById(1))!, c.id, { name: 'X Y', phone: '', gstin: '' }), /Unknown customer/)
+
+  await undoSale(manoj, bill.id)
+  const gone = (await q<any>('SELECT * FROM cancelled_bills WHERE org_id=?', [orgId]))
+  assert.deepEqual([gone.length, gone[0].invoice_no, gone[0].total, gone[0].customer, gone[0].user_id], [1, 'MAI-000001', 820, 'Shetye and Sons', userId])
+  assert.match(gone[0].items, /2 bag UltraTech Cement 50kg @ ₹410/)
+
+  await B.addBranch(manoj, 'Mainland')
+  await assert.rejects(B.addBranch(manoj, 'mainland'), /already have a branch/)
+  const two = (await one<any>(`SELECT id, code FROM branches WHERE org_id=? AND name='Mainland'`, [orgId]))!
+  assert.equal(two.code, 'MAI2', 'bill numbers of two branches can’t be mixed up')
+  await adjustStock(manoj, cement.id, two.id, 5, 'adjust', 'count')
+  await recordSale(manoj, { branchId: two.id, mode: 'cash', lines: [{ itemId: cement.id, qty: 1 }] })
+  assert.equal((await one<any>('SELECT invoice_no n FROM sales WHERE branch_id=?', [two.id]))!.n, 'MAI2-000001')
+
+  process.env.PEDHI_ADMIN = '98230 66666, 9000000000'
+  assert.ok(P.isAdmin(manoj)); assert.ok(!P.isAdmin((await userById(1))!))
+  process.env.PEDHI_ADMIN = ''
+  assert.ok(!P.isAdmin(manoj), 'nobody is an admin unless named')
+  await P.sendFeedback(manoj, { text: 'Bill print chhota chahiye', rating: 4, path: '/sales' })
+  await assert.rejects(P.sendFeedback(manoj, { text: ' ', rating: 9, path: '/' }), /few words/)
+  assert.equal((await P.allFeedback())[0].shop, 'Invite Hardware')
+  const shop = (await P.pilotShops()).find((s) => s.id === orgId)!
+  assert.deepEqual([shop.bills, shop.branches, shop.days.length, shop.days[6].bills], [1, 2, 7, 1])
+  assert.ok(!(await P.pilotShops()).some((s) => s.id === 1), 'the demo is not a pilot shop')
+})

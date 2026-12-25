@@ -2,7 +2,7 @@
 import { one, q, run, tx } from './db'
 import { nowTs, today } from './format'
 import { hashPassword } from './auth'
-import { checkGstin, checkUpi, ensureChart, RATES, STATE_CODES } from './books'
+import { branchCode, checkGstin, checkUpi, ensureChart, RATES, STATE_CODES } from './books'
 import { OpError } from './errors'
 
 // [name, other names, category, unit, HSN, GST %, buying price, selling price]
@@ -72,15 +72,20 @@ export const BUSINESS_TYPES: { id: string; label: string; hint: string; expiry: 
 
 export const STATES = [...new Set(Object.values(STATE_CODES))].sort()
 
+/** While Pedhi is being tried by a few shops, only people with the code can sign up. */
+export const inviteCode = () => process.env.PEDHI_INVITE?.trim() || ''
+
 export type BusinessIn = {
   kind: string; name: string; owner: string; phone: string; password: string
-  state: string; gstin?: string; upi?: string; branches: string[]; starter: boolean
+  state: string; gstin?: string; upi?: string; branches: string[]; starter: boolean; invite?: string
 }
 
 const clean = (s: string) => s.trim().replace(/\s+/g, ' ')
 
 /** Creates the business, its branches, the owner's login, Tally's chart of accounts and (optionally) starter items. */
 export async function createBusiness(b: BusinessIn) {
+  const code = inviteCode()
+  if (code && (b.invite ?? '').trim().toLowerCase() !== code.toLowerCase()) throw new OpError('That invite code isn’t right. Ask the person who told you about Pedhi.')
   const type = BUSINESS_TYPES.find((t) => t.id === b.kind)
   if (!type) throw new OpError('Pick what kind of business this is.')
   const name = clean(b.name), owner = clean(b.owner)
@@ -104,11 +109,7 @@ export async function createBusiness(b: BusinessIn) {
     const orgId = await run('INSERT INTO orgs (name, upi_id, gstin, state, books_from, kind) VALUES (?,?,?,?,?,?)', [name, upi, g.gstin, state, today(), type.id], t)
     const used = new Set<string>()
     for (const br of branches) {
-      // invoice prefix: first letters, made unique within the business (MAI, STA, STA2…)
-      let code = br.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase().padEnd(3, 'X'), n = 1
-      while (used.has(code)) code = code.slice(0, 3) + ++n
-      used.add(code)
-      await run('INSERT INTO branches (org_id, name, code) VALUES (?,?,?)', [orgId, br, code], t)
+      await run('INSERT INTO branches (org_id, name, code) VALUES (?,?,?)', [orgId, br, branchCode(br, used)], t)
     }
     const userId = await run('INSERT INTO users (org_id, branch_id, name, role, title, phone, lang, pass_hash) VALUES (?,?,?,?,?,?,?,?)',
       [orgId, null, owner, 'owner', `Owner · ${name}`, phone, 'en', hashPassword(b.password)], t)

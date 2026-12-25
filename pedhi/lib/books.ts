@@ -358,10 +358,12 @@ export async function addSupplier(u: User, s: { name: string; phone?: string; gs
   const name = s.name.trim()
   if (name.length < 2) throw new OpError('Enter the supplier name.')
   const g = checkGstin(s.gstin)
+  const digits = (s.phone ?? '').replace(/\D/g, '').replace(/^(91|0)(?=\d{10}$)/, '')
+  if (digits && digits.length !== 10) throw new OpError('Enter a 10-digit mobile number.')
   const gstin = g.gstin, state = g.state ?? s.state ?? await homeState(u) // a GSTIN's state code wins over the dropdown
   return tx(async (t) => {
     if (await one('SELECT 1 FROM ledgers WHERE org_id=? AND lower(name)=lower(?)', [u.org_id, name], t)) throw new OpError('A party with that name already exists.')
-    const id = await run('INSERT INTO suppliers (org_id, name, aliases, phone, gstin, state) VALUES (?,?,?,?,?,?)', [u.org_id, name, name.toLowerCase().split(' ')[0], s.phone ?? null, gstin, state], t)
+    const id = await run('INSERT INTO suppliers (org_id, name, aliases, phone, gstin, state) VALUES (?,?,?,?,?,?)', [u.org_id, name, name.toLowerCase().split(' ')[0], digits ? '91' + digits : null, gstin, state], t)
     await run(`INSERT INTO ledgers (org_id, name, grp, kind, supplier_id) VALUES (?,?,?,?,?)`, [u.org_id, name, 'Sundry Creditors', 'supplier', id], t)
     await audit(u, u.org_id, 'supplier_added', `New supplier ${name}`, t)
     return id
@@ -429,6 +431,52 @@ export async function addCustomer(u: User, c: CustomerIn) {
     await run(`INSERT INTO ledgers (org_id, name, grp, kind, customer_id) VALUES (?,?,?,?,?)`, [u.org_id, name, 'Sundry Debtors', 'customer', id], t)
     await audit(u, u.org_id, 'customer_added', `New customer ${name}${limit ? `, credit limit ₹${limit}` : ', cash only'}`, t)
     return { id, name, branch_id: branchId, credit_limit: limit }
+  })
+}
+
+/** Fix a name or number, or add a GSTIN that came later. */
+export async function editCustomer(u: User, customerId: number, c: { name: string; phone: string; gstin: string }) {
+  if (u.role !== 'owner' && u.role !== 'family' && u.role !== 'manager') throw new OpError('Only the family or a manager can change customer details.')
+  const old = await one<any>('SELECT * FROM customers WHERE id=? AND org_id=?', [customerId, u.org_id])
+  if (!old) throw new OpError('Unknown customer.')
+  if (u.branch_id && old.branch_id !== u.branch_id) throw new OpError(`You can only change customers of ${u.branch}.`)
+  const name = c.name.trim().replace(/\s+/g, ' ')
+  if (name.length < 2) throw new OpError('Enter the customer name.')
+  const digits = c.phone.replace(/\D/g, '').replace(/^(91|0)(?=\d{10}$)/, '')
+  if (digits && !/^[6-9]\d{9}$/.test(digits)) throw new OpError('Enter a 10-digit mobile number.')
+  const g = checkGstin(c.gstin), state = g.state ?? await homeState(u)
+  if (state !== old.state && await one('SELECT 1 FROM sales WHERE customer_id=? LIMIT 1', [customerId]))
+    throw new OpError(`This customer already has bills taxed for ${old.state}, and that GSTIN is from ${state}. Add them as a new customer instead.`)
+  return tx(async (t) => {
+    if (await one('SELECT 1 FROM ledgers WHERE org_id=? AND lower(name)=lower(?) AND customer_id IS NOT ?', [u.org_id, name, customerId], t)) throw new OpError('A customer or supplier with that name already exists.')
+    const first = name.toLowerCase().split(' ')[0]
+    const aliases = old.aliases.split(',').includes(first) ? old.aliases : [old.aliases, first].filter(Boolean).join(',') // the old short name keeps working
+    await run('UPDATE customers SET name=?, phone=?, gstin=?, state=?, aliases=? WHERE id=?', [name, digits ? '91' + digits : null, g.gstin, state, aliases, customerId], t)
+    await run('UPDATE ledgers SET name=? WHERE customer_id=?', [name, customerId], t)
+    await audit(u, u.org_id, 'customer_edit', `${old.name}${name !== old.name ? ` renamed to ${name}` : ''}: details updated`, t)
+  })
+}
+
+/** Bill prefix for a branch: its first letters, made unique within the business (MAI, STA, STA2…). */
+export function branchCode(name: string, used: Set<string>) {
+  let code = name.replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase().padEnd(3, 'X'), n = 1
+  while (used.has(code)) code = code.slice(0, 3) + ++n
+  used.add(code)
+  return code
+}
+
+export async function addBranch(u: User, raw: string) {
+  if (u.role !== 'owner' && u.role !== 'family') throw new OpError('Only the family can add a branch.')
+  const name = raw.trim().replace(/\s+/g, ' ')
+  if (name.length < 2 || name.length > 40) throw new OpError('Give the branch a short name, like “Station Road”.')
+  const have = await q<{ name: string; code: string }>('SELECT name, code FROM branches WHERE org_id=?', [u.org_id])
+  if (have.some((b) => b.name.toLowerCase() === name.toLowerCase())) throw new OpError('You already have a branch with that name.')
+  if (have.length >= 20) throw new OpError('Up to 20 branches. Ask Pedhi support if you need more.')
+  await tx(async (t) => {
+    const id = await run('INSERT INTO branches (org_id, name, code) VALUES (?,?,?)', [u.org_id, name, branchCode(name, new Set(have.map((b) => b.code)))], t)
+    await run('INSERT INTO stock (item_id, branch_id, qty) SELECT id, ?, 0 FROM items WHERE org_id=?', [id, u.org_id], t)
+    await ensureChart(u.org_id, t)
+    await audit(u, u.org_id, 'branch', `Added branch ${name}`, t)
   })
 }
 

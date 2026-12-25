@@ -95,7 +95,7 @@ export function EntryForm(props: {
   const [lines, setLines] = useState<{ itemId: number; qty: number; rate: number; expiry?: string }[]>(
     d.lines ?? (props.pre.item ? [{ itemId: props.pre.item, qty: props.pre.qty ?? 1, rate: props.items.find((i) => i.id === props.pre.item)?.cost ?? 0 }] : []))
   const [search, setSearch] = useState('')
-  const [newSup, setNewSup] = useState<{ name: string; gstin: string; state: string } | null>(null)
+  const [newSup, setNewSup] = useState<{ name: string; phone: string; gstin: string; state: string } | null>(null)
   const [suppliers, setSuppliers] = useState(props.suppliers)
   const [err, setErr] = useState('')
   const [done, setDone] = useState<VoucherRow | null>(null)
@@ -169,6 +169,7 @@ export function EntryForm(props: {
             {newSup ? (
               <div className="space-y-2 rounded-[11px] bg-paper-2 p-3">
                 <input value={newSup.name} onChange={(e) => setNewSup({ ...newSup, name: e.target.value })} className="input" placeholder="Supplier name" aria-label="Supplier name" autoFocus />
+                <input value={newSup.phone} onChange={(e) => setNewSup({ ...newSup, phone: e.target.value })} inputMode="tel" className="input num" placeholder="Mobile, to send orders on WhatsApp (optional)" aria-label="Supplier mobile" />
                 <div className="flex gap-2">
                   <input value={newSup.gstin} onChange={(e) => setNewSup({ ...newSup, gstin: e.target.value.toUpperCase() })} className="input num" placeholder="GSTIN (optional)" aria-label="GSTIN" maxLength={15} />
                   <select value={newSup.state} onChange={(e) => setNewSup({ ...newSup, state: e.target.value })} className="input w-40" aria-label="State">{[...props.states, 'Other'].map((s) => <option key={s}>{s}</option>)}</select>
@@ -184,7 +185,7 @@ export function EntryForm(props: {
               </div>
             ) : <>
               <PartyPicker parties={suppliers} value={sup} onChange={setSup} owesLabel="We owe" placeholder="Search supplier" />
-              {!sup && <button type="button" className="btn btn-ghost btn-sm mt-1" onClick={() => setNewSup({ name: '', gstin: '', state: props.homeState })}><Plus className="size-3.5" />New supplier</button>}
+              {!sup && <button type="button" className="btn btn-ghost btn-sm mt-1" onClick={() => setNewSup({ name: '', phone: '', gstin: '', state: props.homeState })}><Plus className="size-3.5" />New supplier</button>}
             </>}
           </Field>
           <div className="grid gap-3 sm:grid-cols-2">

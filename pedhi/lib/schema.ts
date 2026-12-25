@@ -68,6 +68,9 @@ CREATE TABLE IF NOT EXISTS purchases (
 CREATE TABLE IF NOT EXISTS purchase_items (id INTEGER PRIMARY KEY, purchase_id INTEGER NOT NULL, item_id INTEGER NOT NULL, qty INTEGER NOT NULL, rate INTEGER NOT NULL, expiry TEXT);
 -- What a WhatsApp message would do, held until the sender replies YES (one per person)
 CREATE TABLE IF NOT EXISTS pending (user_id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL, action TEXT NOT NULL, ts TEXT NOT NULL);
+-- A cancelled bill leaves the books, but its number, amount and goods stay on record
+CREATE TABLE IF NOT EXISTS cancelled_bills (id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL, branch_id INTEGER NOT NULL, invoice_no TEXT NOT NULL, day TEXT NOT NULL, total INTEGER NOT NULL, customer TEXT, items TEXT NOT NULL, user_id INTEGER, ts TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS feedback (id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL, user_id INTEGER NOT NULL, ts TEXT NOT NULL, path TEXT, rating INTEGER, text TEXT NOT NULL);
 -- WhatsApp message ids already handled (Twilio polling and webhook can both see one message)
 CREATE TABLE IF NOT EXISTS wa_seen (sid TEXT PRIMARY KEY, ts TEXT NOT NULL);
 -- Branch-to-branch transfers as a hand-off: requested → sent (stock leaves) → received (stock arrives)
@@ -98,4 +101,4 @@ CREATE INDEX IF NOT EXISTS moves_item ON stock_moves (item_id, branch_id);
 
 export const TABLES = ['orgs', 'branches', 'users', 'items', 'stock', 'stock_moves', 'customers', 'sales',
   'sale_items', 'payments', 'cash_closings', 'insights', 'briefs', 'messages', 'audit',
-  'suppliers', 'ledgers', 'vouchers', 'voucher_lines', 'purchases', 'purchase_items', 'period_locks', 'returns', 'return_items', 'pending', 'transfers', 'notifications']
+  'suppliers', 'ledgers', 'vouchers', 'voucher_lines', 'purchases', 'purchase_items', 'period_locks', 'returns', 'return_items', 'pending', 'transfers', 'notifications', 'cancelled_bills', 'feedback']

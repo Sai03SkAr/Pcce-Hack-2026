@@ -1,5 +1,7 @@
+import Link from 'next/link'
 import { connection } from 'next/server'
 import { allUsers } from '@/lib/session'
+import { support } from '@/lib/pilot'
 import { isDemo, ready } from '@/lib/seed'
 import { PeoplePicker } from './PeoplePicker'
 import { PhoneLogin } from './PhoneLogin'
@@ -41,7 +43,8 @@ export default async function Login() {
           <p className="mt-1 text-[14px] text-muted">Three branches in Goa with 90 days of history. Each person sees a different business: tap a name and enter the password.</p>
           <div className="-mt-3"><PeoplePicker people={users.map((u) => ({ id: u.id, name: u.name, role: u.role, title: u.title, sees: SEES[u.role], tone: TONE[u.role] }))} /></div>
           </>}
-          <p className="mt-6 text-[12.5px] text-muted">Each person has their own password. The family can change any password under People.</p>
+          <p className="mt-6 text-[12.5px] text-muted">Each person has their own password. The family can change any password under People.{support() && ` Need help? Call or WhatsApp ${support()}.`}</p>
+          <p className="mt-2 text-[12.5px] text-muted"><Link href="/privacy" className="hover:text-ink">Privacy</Link> · <Link href="/terms" className="hover:text-ink">Terms</Link></p>
         </div>
       </section>
     </main>

@@ -11,6 +11,7 @@ import { getUser, isFamily } from '@/lib/session'
 import { getLang } from '../../../actions'
 import { CustomerActions } from './CustomerActions'
 import { RemindButton } from '../RemindButton'
+import { EditCustomer } from './EditCustomer'
 import { ShareStatement } from './ShareStatement'
 
 const LABEL: Record<string, string> = { Sales: 'Bill', Receipt: 'Payment received', Payment: 'Money given', Journal: 'Adjustment', 'Credit Note': 'Goods returned', Opening: 'Old balance' }
@@ -38,6 +39,7 @@ export default async function Customer({ params }: PageProps<'/customers/[id]'>)
           <div className="mt-1 flex flex-wrap gap-x-4 text-[13.5px] text-muted">{r.phone && <a href={`tel:+${r.phone}`} className="inline-flex items-center gap-1.5 hover:text-ink num"><Phone className="size-3.5" />+{r.phone}</a>}{c.gstin && <span className="num">GSTIN {c.gstin} · {c.state}</span>}</div></div>
         {u.role !== 'ca' && (
           <div className="ml-auto flex flex-wrap gap-2 print:hidden">
+            {canManage && <EditCustomer key={`${r.name}${r.phone}${c.gstin}`} id={id} name={r.name} phone={(r.phone ?? '').replace(/^91/, '')} gstin={c.gstin ?? ''} />}
             <ShareStatement customerId={id} phone={r.phone} name={r.name} balance={r.outstanding} />
             {r.outstanding > 0 && u.role !== 'staff' && <RemindButton ids={[r.customer_id]} lang={lang} label="Send reminder" primary />}
           </div>

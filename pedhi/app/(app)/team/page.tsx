@@ -28,6 +28,7 @@ export default async function Team() {
     { label: 'https link', ok: base.startsWith('https://'), hint: 'Meta only calls https. Open Pedhi through the tunnel link to see the right callback URL' },
   ]
   const org = (await one<{ state: string; gstin: string | null; upi_id: string | null }>('SELECT state, gstin, upi_id FROM orgs WHERE id=?', [me.org_id]))!
+  const branches = await q<{ id: number; name: string }>('SELECT id, name FROM branches WHERE org_id=? ORDER BY id', [me.org_id])
   const people = (await allUsers()).filter((u) => u.org_id === me.org_id && (family || u.id === me.id))
   return (
     <div className="mx-auto max-w-3xl space-y-5">
@@ -38,8 +39,8 @@ export default async function Team() {
           : 'Change the password you use to open Pedhi.'}</p>
       </div>
       {me.role === 'owner' && demoOn() /* on a live server these keys are ours, not the shop's */ && <WhatsAppSetup steps={steps} via={meta ? 'Meta' : 'Twilio'} from={twilioFrom()} meta={meta ? { callback: `${base}/api/whatsapp`, verify: process.env.WHATSAPP_VERIFY_TOKEN ?? '' } : undefined} />}
-      {family && <BusinessDetails name={me.org} state={org.state} gstin={org.gstin ?? ''} upi={org.upi_id ?? ''} />}
-      {family && <AddPerson branches={await q<{ id: number; name: string }>('SELECT id, name FROM branches WHERE org_id=? ORDER BY id', [me.org_id])} />}
+      {family && <BusinessDetails name={me.org} state={org.state} gstin={org.gstin ?? ''} upi={org.upi_id ?? ''} branches={branches.map((b) => b.name)} />}
+      {family && <AddPerson branches={branches} />}
       <PeopleAccess family={family} meId={me.id} waLive={waEnabled()}
         people={people.map((p) => ({ id: p.id, name: p.name, title: p.title, role: p.role, phone: p.phone ?? '' }))} />
     </div>

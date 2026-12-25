@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { MessageCircle, Mic, Monitor } from 'lucide-react'
+import { q } from '@/lib/db'
 import { addDays, fmtDay, inr, today } from '@/lib/format'
 import { recentSales, salesSummary } from '@/lib/metrics'
 import { getScope, getUser, seesMoney } from '@/lib/session'
@@ -15,6 +16,8 @@ export default async function Sales({ searchParams }: PageProps<'/sales'>) {
   const T = today(), from = addDays(T, -days)
   const [sum, bills] = await Promise.all([salesSummary(scope, from, T), recentSales(scope, 200, from)])
   const mode = typeof sp.mode === 'string' ? sp.mode : ''
+  const gone = mode === 'cancelled' ? await q<any>(`SELECT c.*, b.name branch, u.name user FROM cancelled_bills c JOIN branches b ON b.id=c.branch_id LEFT JOIN users u ON u.id=c.user_id
+    WHERE c.org_id=? AND substr(c.ts,1,10) >= ?${scope.branchId ? ` AND c.branch_id=${Number(scope.branchId)}` : ''} ORDER BY c.id DESC LIMIT 200`, [u.org_id, from]) : null
   const shown = mode ? bills.filter((b) => b.mode === mode) : bills
   const link = (k: string, v: string) => { const p = new URLSearchParams(Object.entries({ range: sp.range ?? '', mode, [k]: v }).filter(([, x]) => x) as any); return `/sales?${p}` }
 
@@ -42,12 +45,24 @@ export default async function Sales({ searchParams }: PageProps<'/sales'>) {
       </div>
 
       <div className="flex flex-wrap gap-1.5">
-        {[['', 'All'], ['cash', 'Cash'], ['upi', 'UPI'], ['credit', 'Udhaar']].map(([k, l]) => (
+        {[['', 'All'], ['cash', 'Cash'], ['upi', 'UPI'], ['credit', 'Udhaar'], ['cancelled', 'Cancelled']].map(([k, l]) => (
           <Link key={k} href={link('mode', k)} className={`chip h-7 px-3 text-[12.5px] ${mode === k ? 'bg-ink text-paper' : 'chip-grey'}`}>{l}</Link>
         ))}
       </div>
 
-      <ul className="card divide-y divide-line md:hidden">
+      {gone && (
+        <ul className="card divide-y divide-line">
+          {gone.map((c) => (
+            <li key={c.id} className="flex items-start gap-3 px-4 py-3">
+              <div className="min-w-0 flex-1"><div className="num text-[14.5px] font-semibold line-through decoration-bahi">{c.invoice_no}</div>
+                <div className="text-[12.5px] text-ink-2">{c.items}</div>
+                <div className="text-[12.5px] text-muted">{c.customer ?? 'Walk-in'} · {c.branch} · billed {fmtDay(c.day)} · cancelled by {c.user?.split(' ')[0]} on {fmtDay(c.ts.slice(0, 10))} {c.ts.slice(11, 16)}</div></div>
+              <div className="num text-[15px] text-muted line-through">{inr(c.total)}</div>
+            </li>))}
+          {!gone.length && <li className="py-10 text-center text-muted">No cancelled bills in this period.</li>}
+        </ul>
+      )}
+      {!gone && <><ul className="card divide-y divide-line md:hidden">
         {shown.map((b) => (
           <li key={b.id}><Link href={`/sales/${b.id}`} className="flex items-center gap-3 px-4 py-3 active:bg-paper-2">
             <div className="min-w-0 flex-1">
@@ -86,6 +101,7 @@ export default async function Sales({ searchParams }: PageProps<'/sales'>) {
           </tbody>
         </table>
       </div>
+      </>}
       {bills.length === 200 && <p className="text-center text-[12.5px] text-muted">Showing the latest 200 bills.</p>}
     </div>
   )

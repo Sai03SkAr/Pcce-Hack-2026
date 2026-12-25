@@ -18,6 +18,9 @@ export default async function Invoice({ params }: PageProps<'/sales/[id]'>) {
   if (!s || (u.branch_id && u.branch_id !== s.branch_id)) notFound()
   const lines = await q<any>('SELECT si.*, i.name, i.unit, i.hsn, i.gst_rate FROM sale_items si JOIN items i ON i.id=si.item_id WHERE si.sale_id=?', [s.id])
   const taxable = s.total - s.tax
+  const upi = s.mode === 'credit' && s.upi_id ? `\n\nPay by UPI:\nupi://pay?pa=${s.upi_id}&pn=${encodeURIComponent(s.org)}&am=${s.total}&cu=INR&tn=${encodeURIComponent(s.invoice_no)}` : ''
+  const text = `${s.org}\n${s.ogstin ? 'Tax invoice' : 'Bill'} ${s.invoice_no}, ${fmtDay(s.day)}\n\n${lines.map((l) => `${l.qty} ${l.unit} ${l.name} × ${rate(l.price)} = ${inr(lineAmount(l.qty, l.price))}`).join('\n')}\n\nTotal ${inr(s.total)} (GST ${inr(s.tax)} included)\n${s.mode === 'credit' ? 'On udhaar' : `Paid by ${s.mode === 'upi' ? 'UPI' : 'cash'}`}${upi}\n\nThank you 🙏`
+  const share = `https://wa.me/${s.cphone ?? ''}?text=${encodeURIComponent(text)}`
   const canReturn = await returnable(s.id)
   const returns = await q<any>(`SELECT r.day, r.total, r.refund, r.note, v.number FROM returns r LEFT JOIN vouchers v ON v.id=r.voucher_id WHERE r.sale_id=? ORDER BY r.id`, [s.id])
   return (
@@ -26,7 +29,7 @@ export default async function Invoice({ params }: PageProps<'/sales/[id]'>) {
         <Link href="/sales" className="btn btn-ghost btn-sm"><ArrowLeft className="size-4" />Sales</Link>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {u.role !== 'ca' && <ReturnItems saleId={s.id} lines={canReturn} hasCustomer={!!s.customer_id} wasCredit={s.mode === 'credit'} />}
-          <InvoiceActions id={s.id} canUndo={(isFamily(u) || s.user_id === u.id) && !returns.length} />
+          <InvoiceActions id={s.id} canUndo={(isFamily(u) || s.user_id === u.id) && !returns.length} share={share} />
         </div>
       </div>
       <article className="card p-4 sm:p-9 print:border-0 print:shadow-none">

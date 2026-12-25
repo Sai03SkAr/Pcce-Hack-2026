@@ -313,6 +313,8 @@ export const ready = () =>
     await db.execute('CREATE TABLE IF NOT EXISTS wa_seen (sid TEXT PRIMARY KEY, ts TEXT NOT NULL)')
     await db.execute('CREATE TABLE IF NOT EXISTS transfers (id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL, item_id INTEGER NOT NULL, from_branch INTEGER NOT NULL, to_branch INTEGER NOT NULL, qty INTEGER NOT NULL, status TEXT NOT NULL, requested_by INTEGER NOT NULL, sent_by INTEGER, received_by INTEGER, ts_requested TEXT NOT NULL, ts_sent TEXT, ts_received TEXT)')
     await db.execute('CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL, user_id INTEGER NOT NULL, ts TEXT NOT NULL, text TEXT NOT NULL, href TEXT NOT NULL, read INTEGER NOT NULL DEFAULT 0)')
+    await db.execute('CREATE TABLE IF NOT EXISTS cancelled_bills (id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL, branch_id INTEGER NOT NULL, invoice_no TEXT NOT NULL, day TEXT NOT NULL, total INTEGER NOT NULL, customer TEXT, items TEXT NOT NULL, user_id INTEGER, ts TEXT NOT NULL)')
+    await db.execute('CREATE TABLE IF NOT EXISTS feedback (id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL, user_id INTEGER NOT NULL, ts TEXT NOT NULL, path TEXT, rating INTEGER, text TEXT NOT NULL)')
     // businesses made before the 40% GST rate existed need its ledgers
     for (const o of await q<{ id: number }>(`SELECT id FROM orgs WHERE id NOT IN (SELECT org_id FROM ledgers WHERE name='Sales @40%')`)) await ensureChart(o.id)
     // databases made before sign-in passwords: give every person their demo password

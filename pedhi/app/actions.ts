@@ -399,6 +399,22 @@ export async function restoreBackup(text: string) {
   redirect('/')
 }
 
+export async function saveCustomer(id: number, c: { name: string; phone: string; gstin: string }) {
+  const u = await getUser()
+  return act(() => Books.editCustomer(u, id, c), 'Saved.')
+}
+
+export async function newBranch(name: string) {
+  const u = await getUser()
+  return act(() => Books.addBranch(u, name), 'Branch added, with every item at zero stock.')
+}
+
+export async function giveFeedback(f: { text: string; rating: number | null; path: string }) {
+  const u = await getUser()
+  const { sendFeedback } = await import('@/lib/pilot')
+  return act(() => sendFeedback(u, f), 'Thank you! We read every message.')
+}
+
 export async function saveItem(itemId: number, i: Books.ItemEdit) {
   const u = await getUser()
   return act(() => Books.editItem(u, itemId, i), 'Saved. New bills use these prices.')

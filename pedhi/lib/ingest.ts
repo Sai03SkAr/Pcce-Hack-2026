@@ -110,7 +110,7 @@ async function respond(u: User, text: string): Promise<{ reply: string; kind: st
   }
 
   const branches = await q<any>('SELECT id, name FROM branches WHERE org_id=?', [u.org_id])
-  const branchId = u.branch_id ?? branches.find((b) => t.includes(b.name.toLowerCase()))?.id
+  const branchId = u.branch_id ?? (branches.length === 1 ? branches[0] : branches.find((b) => t.includes(b.name.toLowerCase())))?.id
   const canStock = u.role === 'owner' || u.role === 'family' || u.role === 'manager'
 
   // Goods we have never stocked: offer to add them (stock coming in), or explain why a bill can't include them.

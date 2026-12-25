@@ -1,6 +1,6 @@
 // Every write to the books goes through here: the bill screen, WhatsApp and the AI all share these rules.
 import { one, q, run, tx } from './db'
-import { lineAmount, nowTs, qtyProblem, r3, today } from './format'
+import { lineAmount, nowTs, qtyProblem, r3, rate, today } from './format'
 import { receivables } from './metrics'
 import { isFamily, type User } from './session'
 import { OpError, audit } from './errors'
@@ -92,7 +92,11 @@ export async function undoSale(u: User, saleId: number) {
   if (!s) throw new OpError('Bill not found.')
   if (!isFamily(u) && s.user_id !== u.id) throw new OpError('You can only undo your own bills.')
   if (await one('SELECT 1 FROM returns WHERE sale_id=?', [saleId])) throw new OpError('Goods were returned on this bill, so it can’t be cancelled. Take a return for the rest instead.')
+  const items = await q<any>('SELECT i.name, i.unit, si.qty, si.price FROM sale_items si JOIN items i ON i.id=si.item_id WHERE si.sale_id=?', [saleId])
+  const customer = s.customer_id ? (await one<any>('SELECT name FROM customers WHERE id=?', [s.customer_id]))!.name : null
   await tx(async (t) => {
+    await run('INSERT INTO cancelled_bills (org_id, branch_id, invoice_no, day, total, customer, items, user_id, ts) VALUES (?,?,?,?,?,?,?,?,?)',
+      [u.org_id, s.branch_id, s.invoice_no, s.day, s.total, customer, items.map((l) => `${l.qty} ${l.unit} ${l.name} @ ${rate(l.price)}`).join(', '), u.id, nowTs()], t)
     await unpost(t, 'sale_id', saleId) // refuses if the bill's day is in a signed-off period
     for (const l of await q<any>('SELECT * FROM sale_items WHERE sale_id=?', [saleId], t)) {
       await run('UPDATE stock SET qty = ROUND(qty + ?, 3) WHERE item_id=? AND branch_id=?', [l.qty, l.item_id, s.branch_id], t)

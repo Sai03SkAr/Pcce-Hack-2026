@@ -2,9 +2,10 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useEffect, useState, useTransition } from 'react'
-import { Bell, BookOpenText, Boxes, Calculator, Landmark, Building2, ChevronDown, LifeBuoy, Menu, X, History, LogOut, MessageCircle, ReceiptIndianRupee, RotateCcw, Sparkles, Sun, Upload, UserCog, Users } from 'lucide-react'
+import { Bell, BookOpenText, Boxes, Calculator, Landmark, Building2, ChevronDown, LifeBuoy, Menu, X, History, LogOut, MessageCircle, ReceiptIndianRupee, RotateCcw, Sparkles, Store, Sun, Upload, UserCog, Users } from 'lucide-react'
 import { logout, setBranch, setLang } from '@/app/actions'
 import { Wordmark } from './Logo'
+import { Feedback } from './Feedback'
 import { HelpWidget } from './HelpWidget'
 import { InstallApp } from './InstallApp'
 import { Live } from './Live'
@@ -30,15 +31,15 @@ const NAV: Item[] = [
 export type ShellProps = {
   user: { name: string; role: string; title: string; branch: string | null; org: string; demo: boolean }
   branches: { id: number; name: string }[]; branchId: number | null; lang: 'en' | 'hi'; ai: boolean; children: React.ReactNode
-  tasks: Task[]; unread: number
+  tasks: Task[]; unread: number; admin: boolean; support: string
 }
 
-export function Shell({ user, branches, branchId, lang, ai, children, tasks, unread }: ShellProps) {
+export function Shell({ user, branches, branchId, lang, ai, children, tasks, unread, admin, support }: ShellProps) {
   const path = usePathname()
   const [pending, start] = useTransition()
   const [more, setMore] = useState(false)
   useEffect(() => { setMore(false) }, [path])
-  const nav = NAV.filter((n) => n.who.includes(user.role))
+  const nav = [...NAV.filter((n) => n.who.includes(user.role)), ...(admin ? [{ href: '/admin', label: 'Pilot shops', icon: Store, who: [] }] : [])]
   // Phone bar: the four places each role goes most; everything else sits under More.
   const PRIMARY: Record<string, string[]> = { staff: ['/bill', '/sales', '/inventory', '/customers'], ca: ['/books', '/sales', '/customers', '/ask'] }
   const primary = (PRIMARY[user.role] ?? ['/', '/bill', '/books', '/customers']).map((h) => nav.find((n) => n.href === h)!).filter(Boolean)
@@ -80,6 +81,7 @@ export function Shell({ user, branches, branchId, lang, ai, children, tasks, unr
           ))}
         </nav>
         <div className="mt-auto space-y-3">
+          <Feedback support={support} />
           <InstallApp className="px-1" />
           <div className="flex items-center gap-2 rounded-[10px] px-2.5 py-2 text-[12px] text-muted">
             <span className={`size-2 rounded-full ${ai ? 'bg-leaf' : 'bg-gold'}`} />
@@ -138,6 +140,7 @@ export function Shell({ user, branches, branchId, lang, ai, children, tasks, unr
             <button onClick={() => { setMore(false); window.dispatchEvent(new Event('pedhi:help')) }}
               className="mt-1 flex w-full items-center gap-2 rounded-[10px] px-3 py-2.5 text-left text-[13.5px] font-medium text-ink-2 hover:bg-paper-2">
               <LifeBuoy className="size-5 text-gold" strokeWidth={1.9} />Help: how do I…?</button>
+            <Feedback support={support} className="px-3" />
             <InstallApp className="mt-1 px-1" />
             <div className="mt-1 flex items-center gap-2 border-t border-line px-2 pt-2 text-[13px]">
               <span className="min-w-0 flex-1 truncate text-muted">{user.name}</span>
