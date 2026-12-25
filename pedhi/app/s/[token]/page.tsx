@@ -19,7 +19,7 @@ export default async function Statement({ params }: PageProps<'/s/[token]'>) {
   if (!c) notFound()
   const r = (await receivables({ orgId: c.org_id })).find((x) => x.customer_id === c.id)!
   const ledger = (await customerLedger(c.org_id, c.id)).reverse().slice(0, 100)
-  const upi = `upi://pay?pa=${c.upi_id}&pn=${encodeURIComponent(c.org)}&am=${Math.max(0, r.outstanding)}&cu=INR&tn=${encodeURIComponent('Account ' + c.name)}`
+  const upi = c.upi_id && `upi://pay?pa=${c.upi_id}&pn=${encodeURIComponent(c.org)}&am=${Math.max(0, r.outstanding)}&cu=INR&tn=${encodeURIComponent('Account ' + c.name)}`
   return (
     <main className="mx-auto max-w-2xl space-y-5 px-4 py-6 sm:py-10">
       <header className="flex items-center gap-3">
@@ -33,9 +33,9 @@ export default async function Statement({ params }: PageProps<'/s/[token]'>) {
         <div className="mt-4 flex flex-wrap items-end gap-4">
           <div><div className="eyebrow">{r.outstanding >= 0 ? 'Amount due' : 'Paid in advance'}</div><div className="num text-[32px] font-semibold tracking-tight">{inr(Math.abs(r.outstanding))}</div>
             {r.overdue > 0 && <div className="text-[13px] text-bahi">{inr(r.overdue)} is past the {r.credit_days}-day credit period</div>}</div>
-          {r.outstanding > 0 && <a href={upi} className="btn btn-primary btn-lg ml-auto print:hidden">Pay {inr(r.outstanding)} by UPI</a>}
+          {r.outstanding > 0 && upi && <a href={upi} className="btn btn-primary btn-lg ml-auto print:hidden">Pay {inr(r.outstanding)} by UPI</a>}
         </div>
-        <p className="mt-3 text-[12px] text-muted">As on {fmtDay(today())}. The UPI button opens GPay, PhonePe or any UPI app on your phone.</p>
+        <p className="mt-3 text-[12px] text-muted">As on {fmtDay(today())}.{upi && ' The UPI button opens GPay, PhonePe or any UPI app on your phone.'}</p>
       </section>
       <ul className="card divide-y divide-line sm:hidden">
         {ledger.map((l, i) => (

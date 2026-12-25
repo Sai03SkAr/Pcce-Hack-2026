@@ -10,7 +10,7 @@ type Acc = { id: number; name: string; bank: boolean; branch_id: number | null; 
 type Party = { id: number; name: string; owes: number; state?: string }
 type Item = { id: number; name: string; aliases: string; unit: string; cost: number; gst_rate: number }
 const inr = (n: number) => '₹' + Math.round(n).toLocaleString('en-IN')
-const num = (s: string) => parseInt(s.replace(/[^\d]/g, '')) || 0
+import { rupees as num } from '@/lib/format'
 
 const KINDS = [
   { a: 'receipt', label: 'Money came in', icon: ArrowDownLeft },
@@ -74,7 +74,7 @@ function Amount({ value, onChange, label = 'How much?' }: { value: string; onCha
 export function EntryForm(props: {
   action: string; draft: any; pre: { item?: number; branch?: number; qty?: number }
   accounts: Acc[]; customers: Party[]; suppliers: Party[]; items: Item[]; branches: { id: number; name: string }[]
-  defaultBranch: number; expenses: { id: number; name: string; grp: string }[]; isFamily: boolean
+  defaultBranch: number; expenses: { id: number; name: string; grp: string }[]; isFamily: boolean; homeState: string; states: string[]
 }) {
   const d = props.draft ?? {}
   const [a, setA] = useState<string>(props.action)
@@ -170,7 +170,7 @@ export function EntryForm(props: {
                 <input value={newSup.name} onChange={(e) => setNewSup({ ...newSup, name: e.target.value })} className="input" placeholder="Supplier name" aria-label="Supplier name" autoFocus />
                 <div className="flex gap-2">
                   <input value={newSup.gstin} onChange={(e) => setNewSup({ ...newSup, gstin: e.target.value.toUpperCase() })} className="input num" placeholder="GSTIN (optional)" aria-label="GSTIN" maxLength={15} />
-                  <select value={newSup.state} onChange={(e) => setNewSup({ ...newSup, state: e.target.value })} className="input w-40" aria-label="State">{['Goa', 'Maharashtra', 'Karnataka', 'Gujarat', 'Other'].map((s) => <option key={s}>{s}</option>)}</select>
+                  <select value={newSup.state} onChange={(e) => setNewSup({ ...newSup, state: e.target.value })} className="input w-40" aria-label="State">{[...props.states, 'Other'].map((s) => <option key={s}>{s}</option>)}</select>
                 </div>
                 <div className="flex gap-2">
                   <button type="button" className="btn btn-primary btn-sm" onClick={() => start(async () => {
@@ -183,7 +183,7 @@ export function EntryForm(props: {
               </div>
             ) : <>
               <PartyPicker parties={suppliers} value={sup} onChange={setSup} owesLabel="We owe" placeholder="Search supplier" />
-              {!sup && <button type="button" className="btn btn-ghost btn-sm mt-1" onClick={() => setNewSup({ name: '', gstin: '', state: 'Goa' })}><Plus className="size-3.5" />New supplier</button>}
+              {!sup && <button type="button" className="btn btn-ghost btn-sm mt-1" onClick={() => setNewSup({ name: '', gstin: '', state: props.homeState })}><Plus className="size-3.5" />New supplier</button>}
             </>}
           </Field>
           <div className="grid gap-3 sm:grid-cols-2">

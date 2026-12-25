@@ -12,4 +12,11 @@ export async function register() {
     last = day
     sendMorningBriefs().then((r) => r.length && console.log('morning brief', r)).catch((e) => console.error('morning brief failed', e))
   }, 60_000)
+  // Twilio WhatsApp without a public link: ask Twilio for new messages every few seconds
+  const { twilioEnabled } = await import('./lib/whatsapp')
+  if (twilioEnabled() && process.env.TWILIO_POLL !== 'off') {
+    const { pollTwilio } = await import('./lib/twilio')
+    setInterval(pollTwilio, 4000)
+    console.log('Twilio WhatsApp: checking for new messages every 4 seconds')
+  }
 }

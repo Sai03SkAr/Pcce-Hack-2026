@@ -46,7 +46,7 @@ export default async function Customers({ searchParams }: PageProps<'/customers'
       <div className="card p-5">
         <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1">
           <div><div className="eyebrow">Outstanding</div><div className="num text-[30px] font-semibold tracking-tight">{inr(total)}</div></div>
-          <p className="text-[13.5px] text-muted">{all.filter((r) => r.outstanding > 0).length} customers owe money. Payments are applied to their oldest bills first.</p>
+          <p className="text-[13.5px] text-muted">{((n) => `${n} customer${n === 1 ? ' owes' : 's owe'} money`)(all.filter((r) => r.outstanding > 0).length)}. Payments are applied to their oldest bills first.</p>
         </div>
         <div className="mt-4 flex h-3 overflow-hidden rounded-full bg-paper-2">{buckets.map(([l, v, c]) => <div key={l} className={c} style={{ width: `${total ? (v / total) * 100 : 0}%` }} title={`${l}: ${inr(v)}`} />)}</div>
         <div className="mt-2.5 flex flex-wrap gap-x-6 gap-y-1 text-[13px]">{buckets.map(([l, v, c]) => <span key={l} className="flex items-center gap-1.5"><span className={`size-2.5 rounded-sm ${c}`} />{l}<span className="num font-semibold">{inr(v)}</span></span>)}</div>

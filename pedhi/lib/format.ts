@@ -2,6 +2,8 @@
 const IST = 5.5 * 3600e3
 
 export const today = () => new Date(Date.now() + IST).toISOString().slice(0, 10)
+/** Money as people type it: "₹1,250.50" → 1251. The books are in whole rupees. */
+export const rupees = (s: string) => Math.round(parseFloat(s.replace(/[^\d.]/g, ''))) || 0
 export const nowTs = () => new Date(Date.now() + IST).toISOString().slice(0, 19).replace('T', ' ')
 
 export function addDays(day: string, n: number) {

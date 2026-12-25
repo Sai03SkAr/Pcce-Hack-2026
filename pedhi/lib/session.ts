@@ -14,7 +14,8 @@ export type User = {
 const USER_SQL = `SELECT u.id, u.org_id, u.branch_id, u.name, u.role, u.title, u.phone, u.lang, o.name org, b.name branch FROM users u JOIN orgs o ON o.id=u.org_id LEFT JOIN branches b ON b.id=u.branch_id`
 export const userById = (id: number) => one<User>(`${USER_SQL} WHERE u.id=?`, [id])
 export const userByPhone = (phone: string) => one<User>(`${USER_SQL} WHERE u.phone=?`, [phone])
-export const allUsers = () => q<User>(`${USER_SQL} ORDER BY u.id`)
+/** Everyone who can sign in. A removed person keeps their name on old bills but has no password. */
+export const allUsers = () => q<User>(`${USER_SQL} WHERE u.pass_hash IS NOT NULL ORDER BY u.id`)
 
 /** The signed-in person, from the signed cookie set after their password was checked. */
 export async function getUser(): Promise<User> {

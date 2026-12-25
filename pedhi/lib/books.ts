@@ -7,7 +7,10 @@ import { OpError, audit } from './errors'
 import type { User } from './session'
 
 type Exec = Transaction
-export const RATES = [0, 5, 12, 18, 28]
+/** Every rate the books keep ledgers for. 12% and 28% ended on 22 Sep 2025 but old bills and returns still need them. */
+export const RATES = [0, 5, 12, 18, 28, 40]
+/** What a new item can be charged today. */
+export const CURRENT_RATES = [0, 5, 18, 40]
 
 /** Tally group → which side of the books it belongs to. */
 export const GROUPS: Record<string, { nature: 'asset' | 'liability' | 'income' | 'expense'; primary: string; order: number }> = {
@@ -87,8 +90,16 @@ export async function ledgerMap(orgId: number, t?: Exec) {
   }
   return {
     rows, get,
-    cash: (branchId: number) => rows.find((r) => r.kind === 'cash' && r.branch_id === branchId)!.id,
-    bank: () => rows.find((r) => r.grp === 'Bank Accounts')!.id,
+    cash: (branchId: number) => {
+      const l = rows.find((r) => r.kind === 'cash' && r.branch_id === branchId)
+      if (!l) throw new OpError('Unknown branch.')
+      return l.id
+    },
+    bank: () => {
+      const l = rows.find((r) => r.grp === 'Bank Accounts')
+      if (!l) throw new OpError('Add your bank account first (Books → Bank account). UPI money is booked there.')
+      return l.id
+    },
     customer: (id: number) => rows.find((r) => r.customer_id === id)!.id,
     supplier: (id: number) => rows.find((r) => r.supplier_id === id)!.id,
   }
@@ -140,7 +151,8 @@ export async function postVoucher(t: Exec, v: VoucherIn) {
   const sum = lines.reduce((s, [, a]) => s + a, 0)
   if (sum !== 0 || !lines.length) throw new Error(`Voucher does not balance (${v.type} ${v.narration}: ${sum})`)
   await assertOpen(v.orgId, v.day, t)
-  const number = v.number ?? `${PREFIX[v.type] ?? 'VCH'}-${String(((await one<any>('SELECT COUNT(*) n FROM vouchers WHERE org_id=? AND type=?', [v.orgId, v.type], t))!.n) + 1).padStart(5, '0')}`
+  const pre = PREFIX[v.type] ?? 'VCH' // the highest number plus one: a count would repeat a number after an undo
+  const number = v.number ?? `${pre}-${String(((await one<any>('SELECT MAX(CAST(SUBSTR(number, ?) AS INTEGER)) n FROM vouchers WHERE org_id=? AND type=?', [pre.length + 2, v.orgId, v.type], t))!.n ?? 0) + 1).padStart(5, '0')}`
   const id = await run(
     `INSERT INTO vouchers (org_id, branch_id, type, number, day, narration, party_ledger_id, sale_id, payment_id, purchase_id, source, user_id, ts)
      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
@@ -206,6 +218,9 @@ async function account(u: User, id: number, t?: Exec) {
   if (u.branch_id && l.grp === 'Cash-in-Hand' && l.branch_id !== u.branch_id) throw new OpError(`You can only use the ${u.branch} cash box.`)
   return l
 }
+const branchOk = async (u: User, branchId: number, t?: Exec) => {
+  if (!(await one('SELECT 1 FROM branches WHERE id=? AND org_id=?', [branchId, u.org_id], t))) throw new OpError('Unknown branch.')
+}
 const amountOk = (n: number) => { if (!Number.isInteger(n) || n <= 0) throw new OpError('Enter an amount above zero.') }
 
 export type PurchaseIn = { branchId: number; supplierId: number; billNo?: string; mode: 'credit' | 'paid'; accountId?: number; lines: { itemId: number; qty: number; rate: number; expiry?: string | null }[]; day?: string; source?: string }
@@ -218,6 +233,7 @@ export async function recordPurchase(u: User, p: PurchaseIn) {
   const day = p.day ?? today()
   if (p.lines.some((l) => l.expiry && (!/^\d{4}-\d{2}-\d{2}$/.test(l.expiry) || l.expiry <= day))) throw new OpError('An expiry date must be after the day the stock came in.')
   return tx(async (t) => {
+    await branchOk(u, p.branchId, t)
     const sup = await one<any>('SELECT s.*, o.state ostate FROM suppliers s JOIN orgs o ON o.id=s.org_id WHERE s.id=? AND s.org_id=?', [p.supplierId, u.org_id], t)
     if (!sup) throw new OpError('Pick a supplier.')
     const items = await q<any>(`SELECT id, name, unit, gst_rate FROM items WHERE org_id=? AND id IN (${p.lines.map(() => '?').join(',')})`, [u.org_id, ...p.lines.map((l) => l.itemId)], t)
@@ -330,12 +346,15 @@ export async function addBank(u: User, name: string, opening: number) {
   })
 }
 
+/** Without a GSTIN a party is taken to be local; guessing another state would charge IGST instead of CGST and SGST. */
+const homeState = async (u: User) => (await one<{ state: string }>('SELECT state FROM orgs WHERE id=?', [u.org_id]))!.state
+
 export async function addSupplier(u: User, s: { name: string; phone?: string; gstin?: string; state?: string }) {
   canBook(u)
   const name = s.name.trim()
   if (name.length < 2) throw new OpError('Enter the supplier name.')
   const g = checkGstin(s.gstin)
-  const gstin = g.gstin, state = g.state ?? s.state ?? 'Goa' // a GSTIN's state code wins over the dropdown
+  const gstin = g.gstin, state = g.state ?? s.state ?? await homeState(u) // a GSTIN's state code wins over the dropdown
   return tx(async (t) => {
     if (await one('SELECT 1 FROM ledgers WHERE org_id=? AND lower(name)=lower(?)', [u.org_id, name], t)) throw new OpError('A party with that name already exists.')
     const id = await run('INSERT INTO suppliers (org_id, name, aliases, phone, gstin, state) VALUES (?,?,?,?,?,?)', [u.org_id, name, name.toLowerCase().split(' ')[0], s.phone ?? null, gstin, state], t)
@@ -365,15 +384,23 @@ export async function reopen(u: User) {
 const GSTIN = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/
 // The first two digits of a GSTIN are the state code; it decides CGST+SGST versus IGST.
 export const STATE_CODES: Record<string, string> = {
-  '01': 'Jammu & Kashmir', '03': 'Punjab', '06': 'Haryana', '07': 'Delhi', '08': 'Rajasthan', '09': 'Uttar Pradesh', '10': 'Bihar',
-  '18': 'Assam', '19': 'West Bengal', '20': 'Jharkhand', '21': 'Odisha', '22': 'Chhattisgarh', '23': 'Madhya Pradesh', '24': 'Gujarat',
-  '27': 'Maharashtra', '29': 'Karnataka', '30': 'Goa', '32': 'Kerala', '33': 'Tamil Nadu', '36': 'Telangana', '37': 'Andhra Pradesh',
+  '01': 'Jammu & Kashmir', '02': 'Himachal Pradesh', '03': 'Punjab', '04': 'Chandigarh', '05': 'Uttarakhand', '06': 'Haryana', '07': 'Delhi',
+  '08': 'Rajasthan', '09': 'Uttar Pradesh', '10': 'Bihar', '11': 'Sikkim', '12': 'Arunachal Pradesh', '13': 'Nagaland', '14': 'Manipur',
+  '15': 'Mizoram', '16': 'Tripura', '17': 'Meghalaya', '18': 'Assam', '19': 'West Bengal', '20': 'Jharkhand', '21': 'Odisha', '22': 'Chhattisgarh', '23': 'Madhya Pradesh', '24': 'Gujarat',
+  '26': 'Dadra & Nagar Haveli and Daman & Diu', '27': 'Maharashtra', '29': 'Karnataka', '30': 'Goa', '31': 'Lakshadweep', '32': 'Kerala',
+  '33': 'Tamil Nadu', '34': 'Puducherry', '35': 'Andaman & Nicobar Islands', '36': 'Telangana', '37': 'Andhra Pradesh', '38': 'Ladakh',
 }
 export function checkGstin(raw?: string) {
   const g = (raw ?? '').trim().toUpperCase()
   if (!g) return { gstin: null, state: null }
   if (!GSTIN.test(g)) throw new OpError('That GSTIN does not look right (15 characters, like 30ABCDE1234F1Z5).')
   return { gstin: g, state: STATE_CODES[g.slice(0, 2)] ?? 'Other' }
+}
+
+export function checkUpi(raw?: string) {
+  const upi = (raw ?? '').trim()
+  if (upi && !/^[\w.-]{2,}@[a-z]{2,}$/i.test(upi)) throw new OpError('A UPI ID looks like shopname@okhdfcbank.')
+  return upi || null
 }
 
 export type CustomerIn = { name: string; phone?: string; branchId?: number; creditLimit?: number; gstin?: string; notes?: string }
@@ -389,11 +416,12 @@ export async function addCustomer(u: User, c: CustomerIn) {
   if (!branchId) throw new OpError('Pick the branch this customer buys from.')
   const limit = u.role === 'staff' ? 0 : Math.max(0, Math.round(c.creditLimit ?? 0))
   const g = checkGstin(c.gstin)
+  const home = await homeState(u)
   return tx(async (t) => {
     if (!(await one('SELECT 1 FROM branches WHERE id=? AND org_id=?', [branchId, u.org_id], t))) throw new OpError('Unknown branch.')
     if (await one('SELECT 1 FROM ledgers WHERE org_id=? AND lower(name)=lower(?)', [u.org_id, name], t)) throw new OpError('A customer or supplier with that name already exists.')
     const id = await run(`INSERT INTO customers (org_id, branch_id, name, aliases, phone, credit_limit, notes, gstin, state) VALUES (?,?,?,?,?,?,?,?,?)`,
-      [u.org_id, branchId, name, name.toLowerCase().split(' ')[0], digits ? '91' + digits : null, limit, (c.notes ?? '').slice(0, 500) || null, g.gstin, g.state ?? 'Goa'], t)
+      [u.org_id, branchId, name, name.toLowerCase().split(' ')[0], digits ? '91' + digits : null, limit, (c.notes ?? '').slice(0, 500) || null, g.gstin, g.state ?? home], t)
     await run(`INSERT INTO ledgers (org_id, name, grp, kind, customer_id) VALUES (?,?,?,?,?)`, [u.org_id, name, 'Sundry Debtors', 'customer', id], t)
     await audit(u, u.org_id, 'customer_added', `New customer ${name}${limit ? `, credit limit ₹${limit}` : ', cash only'}`, t)
     return { id, name, branch_id: branchId, credit_limit: limit }
@@ -566,6 +594,7 @@ export async function returnPurchase(u: User, p: { branchId: number; supplierId:
   if (!p.lines.length || p.lines.some((l) => !Number.isInteger(l.qty) || l.qty <= 0 || !(l.rate > 0))) throw new OpError('Each item needs a quantity and a rate.')
   const day = today()
   return tx(async (t) => {
+    await branchOk(u, p.branchId, t)
     const sup = await one<any>('SELECT s.*, o.state ostate FROM suppliers s JOIN orgs o ON o.id=s.org_id WHERE s.id=? AND s.org_id=?', [p.supplierId, u.org_id], t)
     if (!sup) throw new OpError('Pick a supplier.')
     const items = await q<any>(`SELECT i.id, i.name, i.unit, i.gst_rate, COALESCE(st.qty,0) stock FROM items i LEFT JOIN stock st ON st.item_id=i.id AND st.branch_id=?
@@ -618,7 +647,7 @@ export async function addItem(u: User, i: ItemIn) {
   if (u.role !== 'owner' && u.role !== 'family' && u.role !== 'manager') throw new OpError('Only the family or a manager can add items.')
   const name = i.name.trim().replace(/\s+/g, ' ')
   if (name.length < 2) throw new OpError('Enter the item name.')
-  if (!RATES.includes(i.gstRate)) throw new OpError('Pick a GST rate: 0, 5, 12, 18 or 28%.')
+  if (!RATES.includes(i.gstRate)) throw new OpError('Pick a GST rate: 0, 5, 18 or 40%.')
   if (!Number.isInteger(i.price) || i.price <= 0) throw new OpError('Enter the selling price.')
   if (!Number.isInteger(i.cost) || i.cost < 0) throw new OpError('Enter the purchase price (it can be 0 if unknown).')
   if (i.cost > i.price) throw new OpError('The purchase price is higher than the selling price. Check both.')
@@ -635,6 +664,38 @@ export async function addItem(u: User, i: ItemIn) {
   })
 }
 
+export type ItemEdit = { price: number; cost: number; gstRate: number; hsn?: string; aliases?: string }
+/** New prices apply from the next bill; old bills keep what was charged. */
+export async function editItem(u: User, itemId: number, i: ItemEdit) {
+  if (u.role !== 'owner' && u.role !== 'family' && u.role !== 'manager') throw new OpError('Only the family or a manager can change items.')
+  const it = await one<any>('SELECT * FROM items WHERE id=? AND org_id=?', [itemId, u.org_id])
+  if (!it) throw new OpError('Unknown item.')
+  if (!Number.isInteger(i.price) || i.price <= 0) throw new OpError('Enter the selling price.')
+  if (!Number.isInteger(i.cost) || i.cost < 0) throw new OpError('Enter the purchase price (it can be 0 if unknown).')
+  if (i.cost > i.price) throw new OpError('The purchase price is higher than the selling price. Check both.')
+  const hsn = (i.hsn ?? '').trim()
+  if (hsn && !/^\d{4,8}$/.test(hsn)) throw new OpError('HSN is 4 to 8 digits.')
+  if (i.gstRate !== it.gst_rate) {
+    if (!CURRENT_RATES.includes(i.gstRate)) throw new OpError('Pick a GST rate: 0, 5, 18 or 40%.')
+    // GST reports read the rate from the item, so changing it would rewrite tax already billed.
+    if (await one('SELECT 1 FROM sale_items WHERE item_id=? UNION SELECT 1 FROM purchase_items WHERE item_id=? LIMIT 1', [itemId, itemId]))
+      throw new OpError('This item already has bills at the old GST rate. Add it as a new item with the new rate, so past returns stay right.')
+  }
+  const aliases = [...new Set((i.aliases ?? it.aliases).toLowerCase().split(',').map((a: string) => a.trim()))].filter(Boolean).join(',')
+  await run('UPDATE items SET price=?, cost=?, gst_rate=?, hsn=?, aliases=? WHERE id=?', [i.price, i.cost, i.gstRate, hsn || null, aliases, itemId])
+  await audit(u, u.org_id, 'item_edit', `${it.name}: sells ₹${it.price} → ₹${i.price}, cost ₹${it.cost} → ₹${i.cost}, GST ${it.gst_rate}% → ${i.gstRate}%`)
+}
+
+/** The details that print on bills and go into payment links. The state is fixed: it decided the tax on every past bill. */
+export async function setBusinessDetails(u: User, d: { gstin: string; upi: string }) {
+  if (u.role !== 'owner' && u.role !== 'family') throw new OpError('Only the family can change business details.')
+  const g = checkGstin(d.gstin), upi = checkUpi(d.upi)
+  const home = await homeState(u)
+  if (g.state && g.state !== home) throw new OpError(`That GSTIN is from ${g.state}, but this business is set up in ${home}.`)
+  await run('UPDATE orgs SET gstin=?, upi_id=? WHERE id=?', [g.gstin, upi, u.org_id])
+  await audit(u, u.org_id, 'business_details', `GSTIN ${g.gstin ?? 'none'}, UPI ${upi ?? 'none'}`)
+}
+
 /** What the drawer should hold: the branch cash box balance in the books. */
 export async function expectedCash(orgId: number, branchId: number) {
   const r = await one<any>(`SELECT l.id, l.opening + COALESCE((SELECT SUM(vl.amount) FROM voucher_lines vl JOIN vouchers v ON v.id=vl.voucher_id
@@ -649,6 +710,7 @@ export async function closeDay(u: User, branchId: number, counted: number, note 
   if (u.branch_id && u.branch_id !== branchId) throw new OpError(`You can only close ${u.branch}.`)
   if (!Number.isInteger(counted) || counted < 0) throw new OpError('Enter the cash you counted.')
   const day = today()
+  await branchOk(u, branchId)
   await ensureChart(u.org_id)
   return tx(async (t) => {
     const done = await one<any>(`SELECT us.name FROM cash_closings c LEFT JOIN users us ON us.id=c.user_id WHERE c.branch_id=? AND c.day=?`, [branchId, day], t)

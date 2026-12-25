@@ -5,7 +5,7 @@ import { bookReceipt, bookSetCreditTerms, bookSetOpening, bookUdhaarEntry, saveN
 
 type Acc = { id: number; name: string; bank: boolean; balance: number }
 const inr = (n: number) => (n < 0 ? '−₹' : '₹') + Math.abs(Math.round(n)).toLocaleString('en-IN')
-const num = (s: string) => parseInt(s.replace(/[^\d]/g, '')) || 0
+import { rupees as num } from '@/lib/format'
 
 type Tab = 'got' | 'gave' | 'less'
 const TABS: [Tab, string, typeof Wallet][] = [['got', 'Got money', ArrowDownLeft], ['gave', 'Gave / added', ArrowUpRight], ['less', 'Discount / write-off', Percent]]

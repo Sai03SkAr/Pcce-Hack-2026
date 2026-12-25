@@ -3,8 +3,9 @@ import Link from 'next/link'
 import { useState, useTransition } from 'react'
 import { PackagePlus, X } from 'lucide-react'
 import { bookAddItem } from '@/app/actions'
+import { rupees } from '@/lib/format'
 
-const RATES = [0, 5, 12, 18, 28]
+export const RATES = [0, 5, 18, 40] // 12% and 28% ended on 22 Sep 2025
 
 export type AddedItem = { id: number; name: string; unit: string; gst_rate: number; cost: number; price: number; aliases: string }
 
@@ -17,7 +18,6 @@ export function NewItem({ categories, name0 = '', onAdded, label = 'New item' }:
   const [done, setDone] = useState<{ id: number; name: string } | null>(null)
   const [pending, start] = useTransition()
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF({ ...f, [k]: e.target.value })
-  const num = (s: string) => parseInt(s.replace(/\D/g, '')) || 0
   const close = () => { setOpen(false); setDone(null); setErr(''); setF({ name: '', category: '', unit: 'pc', hsn: '', gst: 18, cost: '', price: '', aliases: '' }) }
 
   if (!open) return <button type="button" className="btn btn-sm" onClick={() => { setF((x) => ({ ...x, name: name0 })); setOpen(true) }}><PackagePlus className="size-3.5" />{label}</button>
@@ -34,10 +34,10 @@ export function NewItem({ categories, name0 = '', onAdded, label = 'New item' }:
         ) : (
           <form className="mt-3 space-y-3" onSubmit={(e) => { e.preventDefault(); e.stopPropagation(); start(async () => {
             setErr('')
-            const r = await bookAddItem({ name: f.name, category: f.category, unit: f.unit, hsn: f.hsn, gstRate: +f.gst, cost: num(f.cost), price: num(f.price), aliases: f.aliases })
+            const r = await bookAddItem({ name: f.name, category: f.category, unit: f.unit, hsn: f.hsn, gstRate: +f.gst, cost: rupees(f.cost), price: rupees(f.price), aliases: f.aliases })
             if (!r.ok) return setErr(r.error)
             const it = r.data as { id: number; name: string }
-            if (onAdded) { onAdded({ ...it, unit: f.unit.trim() || 'pc', gst_rate: +f.gst, cost: num(f.cost), price: num(f.price), aliases: f.aliases.toLowerCase() }); return close() }
+            if (onAdded) { onAdded({ ...it, unit: f.unit.trim() || 'pc', gst_rate: +f.gst, cost: rupees(f.cost), price: rupees(f.price), aliases: f.aliases.toLowerCase() }); return close() }
             setDone(it)
           }) }}>
             <label className="block text-[13px] font-medium">Item name<input autoFocus value={f.name} onChange={set('name')} className="input mt-1" placeholder="Asian Paints Apex 10L White" /></label>
@@ -58,7 +58,7 @@ export function NewItem({ categories, name0 = '', onAdded, label = 'New item' }:
               <input value={f.aliases} onChange={set('aliases')} className="input mt-1" placeholder="apex white, safed apex" /></label>
             <p className="text-[12px] text-muted">These names let staff bill it by voice or WhatsApp.</p>
             {err && <p role="alert" className="rounded-[8px] bg-bahi-soft p-2.5 text-[13px] text-bahi">{err}</p>}
-            <button className="btn btn-primary w-full" disabled={pending || f.name.trim().length < 2 || !num(f.price)}>{pending ? 'Adding…' : 'Add item'}</button>
+            <button className="btn btn-primary w-full" disabled={pending || f.name.trim().length < 2 || !rupees(f.price)}>{pending ? 'Adding…' : 'Add item'}</button>
           </form>
         )}
       </div>

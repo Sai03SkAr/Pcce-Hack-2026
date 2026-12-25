@@ -86,7 +86,7 @@ export function Simulator({ me, people, as, msgs, samples, live, org }: { me: { 
         )}
         <div className="card p-4 text-[13px]">
           <h2 className="flex items-center gap-2 font-semibold"><Radio className={`size-4 ${live ? 'text-leaf' : 'text-muted'}`} />{live ? 'Live WhatsApp connected' : 'Simulator mode'}</h2>
-          <p className="mt-1 text-ink-2">{live ? 'Messages to the business number are handled by the same code you see here.' : 'This chat runs the exact handler the WhatsApp Cloud API webhook uses. Set WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID and WHATSAPP_VERIFY_TOKEN, then point Meta’s webhook at /api/whatsapp.'}</p>
+          <p className="mt-1 text-ink-2">{live ? 'Messages to the business number are handled by the same code you see here.' : 'This chat runs the exact handler real WhatsApp uses. Real WhatsApp messages start once a number is connected.'}</p>
         </div>
         {me.family && <div className="card p-4 text-[13px] text-ink-2"><h2 className="font-semibold text-ink">WhatsApp numbers</h2><p className="mt-1">Only registered numbers can talk to Pedhi. Set each person's number and password under <Link href="/team" className="font-semibold text-bahi">People</Link>.</p></div>}
         <div className="card p-4 text-[13px] text-ink-2">

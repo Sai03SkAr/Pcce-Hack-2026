@@ -2,7 +2,7 @@
 import { one, q, run, tx } from './db'
 import { nowTs, today } from './format'
 import { hashPassword } from './auth'
-import { checkGstin, ensureChart, RATES, STATE_CODES } from './books'
+import { checkGstin, checkUpi, ensureChart, RATES, STATE_CODES } from './books'
 import { OpError } from './errors'
 
 // [name, other names, category, unit, HSN, GST %, buying price, selling price]
@@ -93,8 +93,7 @@ export async function createBusiness(b: BusinessIn) {
   const g = checkGstin(b.gstin)
   const state = g.state ?? clean(b.state)
   if (!STATES.includes(state) && state !== 'Other') throw new OpError('Pick your state; it decides CGST and SGST versus IGST.')
-  const upi = clean(b.upi ?? '')
-  if (upi && !/^[\w.-]{2,}@[a-z]{2,}$/i.test(upi)) throw new OpError('A UPI ID looks like shopname@okhdfcbank.')
+  const upi = checkUpi(b.upi)
   const branches = [...new Set(b.branches.map(clean).filter(Boolean))]
   if (!branches.length) throw new OpError('Add at least one branch or shop.')
   if (branches.length > 20) throw new OpError('Up to 20 branches to start; add more later.')
@@ -102,7 +101,7 @@ export async function createBusiness(b: BusinessIn) {
   if (await one('SELECT 1 FROM users WHERE phone=?', [phone])) throw new OpError('This mobile number already has a Pedhi login. Sign in instead.')
 
   return tx(async (t) => {
-    const orgId = await run('INSERT INTO orgs (name, upi_id, gstin, state, books_from, kind) VALUES (?,?,?,?,?,?)', [name, upi || null, g.gstin, state, today(), type.id], t)
+    const orgId = await run('INSERT INTO orgs (name, upi_id, gstin, state, books_from, kind) VALUES (?,?,?,?,?,?)', [name, upi, g.gstin, state, today(), type.id], t)
     const used = new Set<string>()
     for (const br of branches) {
       // invoice prefix: first letters, made unique within the business (MAI, STA, STA2…)

@@ -4,15 +4,16 @@ import { Check, Copy, X } from 'lucide-react'
 
 type Step = { label: string; ok: boolean; hint: string }
 
-/** The owner's checklist for real WhatsApp: what is set, and the two values to paste into Meta. */
-export function WhatsAppSetup({ steps, callback, verify }: { steps: Step[]; callback: string; verify: string }) {
+/** The owner's checklist for real WhatsApp, folded away: it is set up once, and the verify token shouldn't sit on screen. */
+export function WhatsAppSetup({ steps, via, from, meta }: { steps: Step[]; via: string; from: string; meta?: { callback: string; verify: string } }) {
   const done = steps.every((s) => s.ok)
   return (
-    <section className="card p-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <h2 className="font-semibold">Connect real WhatsApp</h2>
+    <details className="card p-4">
+      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2">
+        <h2 className="font-semibold">Connect real WhatsApp <span className="font-normal text-muted">via {via}</span></h2>
         <span className={`chip ${done ? 'chip-green' : 'chip-amber'}`}>{done ? 'Connected' : `${steps.filter((s) => s.ok).length} of ${steps.length} set`}</span>
-      </div>
+        <span className="ml-auto text-[12.5px] text-muted">Show setup</span>
+      </summary>
       <ul className="mt-3 space-y-2 text-[13.5px]">
         {steps.map((s) => (
           <li key={s.label} className="flex gap-2">
@@ -21,13 +22,13 @@ export function WhatsAppSetup({ steps, callback, verify }: { steps: Step[]; call
           </li>
         ))}
       </ul>
-      <div className="mt-4 space-y-2 border-t border-line pt-3">
+      {meta ? <div className="mt-4 space-y-2 border-t border-line pt-3">
         <p className="text-[12.5px] text-ink-2">In Meta → WhatsApp → Configuration → Webhook, paste these two, press Verify and save, then subscribe to <b>messages</b>:</p>
-        <CopyRow label="Callback URL" value={callback} />
-        <CopyRow label="Verify token" value={verify} />
-        <p className="text-[12px] text-muted">The callback URL changes whenever the tunnel link changes. Paste the new one into Meta each time.</p>
-      </div>
-    </section>
+        <CopyRow label="Callback URL" value={meta.callback} />
+        <CopyRow label="Verify token" value={meta.verify} />
+        <p className="text-[12px] text-muted">The callback URL changes whenever the tunnel link changes. Running pedhi/scripts/meta-link.sh tells Meta the new one by itself.</p>
+      </div> : <p className="mt-4 border-t border-line pt-3 text-[12.5px] text-ink-2">No link to paste: Pedhi checks Twilio for new messages every 4 seconds, so it works on any Wi-Fi, even with the tunnel down. Each phone first sends the <b>join &lt;code&gt;</b> from Twilio → Messaging → Try it out → WhatsApp to <b>{from}</b> (redo every 72 hours).</p>}
+    </details>
   )
 }
 

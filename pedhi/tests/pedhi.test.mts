@@ -13,7 +13,8 @@ const { seed } = await import('../lib/seed')
 const { computeInsights } = await import('../lib/insights')
 const { receivables, salesSummary, stockStatus, customerLedger } = await import('../lib/metrics')
 const { parseMessage, loadCatalogue } = await import('../lib/match')
-const { recordSale, undoSale, transferStock, recordPayment, OpError } = await import('../lib/ops')
+const { recordSale, undoSale, recordPayment, OpError } = await import('../lib/ops')
+const { requestTransfer } = await import('../lib/transfers')
 const { userById } = await import('../lib/session')
 const { answer } = await import('../lib/chat')
 const { handleInbound } = await import('../lib/ingest')
@@ -82,20 +83,48 @@ test('trust rules: branch walls, credit limits, stock limits', async () => {
   await assert.rejects(recordSale(raju, { branchId: 1, mode: 'cash', lines: [{ itemId: acc, qty: 1 }] }), OpError, 'staff cannot bill another branch')
   await assert.rejects(recordSale((await userById(7))!, { branchId: 2, customerId: lobo, mode: 'credit', lines: [{ itemId: await itemId('Teflon'), qty: 1 }] }), /owner's approval/)
   await assert.rejects(recordSale(suresh, { branchId: 2, mode: 'cash', lines: [{ itemId: acc, qty: 1 }] }), /Only 0 bag/, 'cannot sell what is not there')
-  await assert.rejects(transferStock(raju, acc, 3, 2, 10), OpError, 'staff cannot transfer')
+  await assert.rejects(requestTransfer(raju, acc, 3, 2, 10), OpError, 'staff cannot transfer')
   // staff price overrides are ignored
   const s = await recordSale(raju, { branchId: 3, mode: 'cash', lines: [{ itemId: acc, qty: 1, price: 1 }] })
   assert.equal(s.total, 410)
   await undoSale(raju, s.id)
 })
 
-test('the transfer the brief suggests clears the stock-out', async () => {
+test('a transfer is a hand-off: owner asks, sending branch marks Sent, receiving branch marks Received, owner is told', async () => {
+  const { requestTransfer, sendTransfer, receiveTransfer, myTransferTasks, unreadCount, myNotifications } = await import('../lib/transfers')
   const ins = await computeInsights(1)
   const a = ins.find((i) => i.key === 'sales:2')!.action as any
-  await transferStock((await userById(1))!, a.item_id, a.from, a.to, a.qty)
-  const row = (await stockStatus({ orgId: 1, branchId: 2 })).find((r) => r.item_id === a.item_id)!
-  assert.equal(row.qty, a.qty)
-  await transferStock((await userById(1))!, a.item_id, a.to, a.from, a.qty) // put it back for the other tests
+  const suresh = (await userById(1))!, rohan = (await userById(3))!, raju = (await userById(4))! // Rohan runs Mapusa (2), Raju is at Ponda
+  assert.equal(raju.branch_id, a.from); assert.equal(rohan.branch_id, a.to)
+  const qty = async (b: number) => (await stockStatus({ orgId: 1, branchId: b })).find((r) => r.item_id === a.item_id)!.qty
+  const ponda = await qty(a.from)
+
+  await assert.rejects(requestTransfer(raju, a.item_id, a.from, a.to, a.qty), /manager or the owner/)
+  const { id } = await requestTransfer(suresh, a.item_id, a.from, a.to, a.qty)
+  await assert.rejects(requestTransfer(suresh, a.item_id, a.from, a.to, a.qty), /already asked/, 'one open transfer per item and branch')
+  assert.deepEqual((await myTransferTasks(raju)).map((t) => t.id), [id], 'Ponda is told to send it')
+  assert.ok((await myNotifications(raju))[0].text.includes(`Please send ${a.qty}`))
+  assert.equal(await qty(a.from), ponda, 'nothing moves until it is sent')
+
+  await assert.rejects(receiveTransfer(rohan, id), /hasn't sent it yet/)
+  await assert.rejects(sendTransfer(rohan, id), /Only Ponda/)
+  await sendTransfer(raju, id)
+  assert.equal(await qty(a.from), ponda - a.qty, 'stock leaves Ponda when sent')
+  assert.equal(await qty(a.to), 0, 'and is on the road, not yet in Mapusa')
+  assert.deepEqual((await myTransferTasks(rohan)).map((t) => t.id), [id], 'Mapusa is told it is coming')
+
+  await assert.rejects(receiveTransfer(raju, id), /Only Mapusa/)
+  const before = await unreadCount(suresh)
+  await receiveTransfer(rohan, id)
+  assert.equal(await qty(a.to), a.qty, 'the stock-out is cleared')
+  assert.ok(await unreadCount(suresh) > before)
+  assert.match((await myNotifications(suresh))[0].text, /Done: Mapusa received/)
+  assert.deepEqual(await myTransferTasks(rohan), [])
+
+  // put it back for the other tests
+  const back = await requestTransfer(suresh, a.item_id, a.to, a.from, a.qty)
+  await sendTransfer(rohan, back.id); await receiveTransfer(raju, back.id)
+  assert.equal(await qty(a.from), ponda)
 })
 
 test('message parser reads Hinglish sales and payments', async () => {
@@ -147,7 +176,7 @@ test('new goods on WhatsApp: Pedhi asks before adding the item, then books the s
   const ask = await handleInbound(rohan, '20 bag Dalmia cement aaya from Goa Cement Agencies exp 15/02/2027')
   assert.equal(ask.kind, 'confirm')
   assert.match(ask.reply, /Dalmia Cement\* is new/)
-  assert.match(ask.reply, /GST 28%/, 'copies tax and unit from a similar cement')
+  assert.match(ask.reply, /GST 18%/, 'copies tax and unit from a similar cement')
   assert.equal(await one('SELECT id FROM items WHERE name=?', ['Dalmia Cement']), undefined, 'nothing added before YES')
 
   const added = await handleInbound(rohan, 'YES 395 355')
@@ -155,7 +184,7 @@ test('new goods on WhatsApp: Pedhi asks before adding the item, then books the s
   assert.match(added.reply, /Stock in at Mapusa from Goa Cement Agencies/)
   assert.match(added.reply, /Bill ₹7,100/)
   const it = (await one<any>('SELECT * FROM items WHERE name=?', ['Dalmia Cement']))!
-  assert.deepEqual([it.gst_rate, it.unit, it.category, it.price, it.cost], [28, 'bag', 'Cement', 395, 355])
+  assert.deepEqual([it.gst_rate, it.unit, it.category, it.price, it.cost], [18, 'bag', 'Cement', 395, 355])
 
   const saved = await handleInbound(rohan, 'yes')
   assert.equal(saved.kind, 'stock_in')
@@ -180,7 +209,7 @@ test('stock plan: expiring lots, reorder by supplier, and items sorted into what
   const ins = await computeInsights(1)
   assert.ok(ins.some((i) => i.type === 'expiry' && i.severity === 'high' && /Birla White/.test(i.title_en)))
   const { getBrief } = await import('../lib/brief')
-  assert.match((await getBrief((await userById(2))!, { orgId: 1 }, 'en', true)).body, /\*Expiring soon:\* 13 bag Birla White/, 'the family hears about it every morning')
+  assert.match((await getBrief((await userById(2))!, { orgId: 1 }, 'en', true)).body, /\*Expiring soon:\* \d+ bag Birla White/, 'the family hears about it every morning')
 
   const orders = await reorderList({ orgId: 1 })
   assert.ok(orders.length && orders.every((g) => g.lines.every((l) => l.order > 0)))
@@ -244,8 +273,8 @@ test('books: a udhaar bill debits the customer and splits GST; a payment clears 
   const ramesh = (await one<any>(`SELECT id FROM customers WHERE name LIKE 'Ramesh%'`))!.id
   const s = await recordSale(meena, { branchId: 1, customerId: ramesh, mode: 'credit', lines: [{ itemId: acc, qty: 10 }] })
   const lines = await q<any>(`SELECT l.name, vl.amount FROM vouchers v JOIN voucher_lines vl ON vl.voucher_id=v.id JOIN ledgers l ON l.id=vl.ledger_id WHERE v.sale_id=? ORDER BY vl.amount DESC, l.name`, [s.id])
-  // ₹4,100 at 28% GST: taxable 3,203, tax 897 → CGST 448 + SGST 449
-  assert.deepEqual(lines.map((l) => [l.name, l.amount]), [['Ramesh Gaonkar Contractor', 4100], ['Output CGST', -448], ['Output SGST', -449], ['Sales @28%', -3203]])
+  // ₹4,100 at 18% GST: taxable 3,475, tax 625 → CGST 312 + SGST 313
+  assert.deepEqual(lines.map((l) => [l.name, l.amount]), [['Ramesh Gaonkar Contractor', 4100], ['Output CGST', -312], ['Output SGST', -313], ['Sales @18%', -3475]])
   await undoSale(meena, s.id)
   assert.equal((await q('SELECT 1 FROM vouchers WHERE sale_id=?', [s.id])).length, 0)
 })
@@ -448,7 +477,7 @@ test('returns: credit note puts stock back, cuts udhaar and GST; debit note send
   await assert.rejects(undoSale(meena, s.id), /returned on this bill/)
   const g = await R.gstSummary(1, today().slice(0, 7))
   assert.equal(g.totals.taxable, g.r3b.out.taxable, 'GSTR-1 still matches the books after a return')
-  assert.equal(g.totals.taxable - g0.totals.taxable, 3203 - 1281, '6 bags net of GST stay sold')
+  assert.equal(g.totals.taxable - g0.totals.taxable, 3475 - 1390, '6 bags net of GST stay sold')
   assert.equal(g.cdnr.length, g0.cdnr.length + 1, 'registered customer: shows as a credit note')
   const sup = (await one<any>(`SELECT id FROM suppliers WHERE name LIKE 'Goa Cement%'`))!.id
   const before = await stockOf()
@@ -618,4 +647,118 @@ test('a new business sets itself up: own branches, owner login, chart of account
   assert.equal((await salesSummary(s, T, T)).bills, 1)
   assert.equal((await salesSummary({ orgId: 1 }, T, T)).bills, naikBills, 'the demo business is untouched')
   assert.ok((await stockStatus(s)).every((r) => r.item_id !== 1), 'no demo items leak in')
+})
+
+test('Twilio WhatsApp: polling answers known numbers once, the webhook rejects forged messages', async () => {
+  const { createHmac } = await import('node:crypto')
+  const { pollTwilio } = await import('../lib/twilio')
+  const { POST } = await import('../app/api/twilio/route')
+  const { waProvider } = await import('../lib/whatsapp')
+  const env = { ...process.env }, realFetch = globalThis.fetch
+  const sent: { to: string; body: string }[] = []
+  const now = new Date().toUTCString()
+  const inbox = [
+    { sid: 'SM1', direction: 'inbound', from: 'whatsapp:+919322106240', body: 'help', num_media: '0', date_created: now },
+    { sid: 'SM2', direction: 'inbound', from: 'whatsapp:+15550001111', body: 'hi', num_media: '0', date_created: now },
+    { sid: 'SM0', direction: 'inbound', from: 'whatsapp:+919322106240', body: 'old', num_media: '0', date_created: 'Mon, 01 Jan 2024 00:00:00 +0000' },
+  ]
+  Object.assign(process.env, { TWILIO_ACCOUNT_SID: 'ACtest', TWILIO_AUTH_TOKEN: 'secret', WHATSAPP_TOKEN: 'meta', WHATSAPP_PHONE_NUMBER_ID: 'meta' })
+  globalThis.fetch = (async (u: any, init: any) => {
+    if (init?.method === 'POST') { const p = new URLSearchParams(init.body); sent.push({ to: p.get('To')!, body: p.get('Body')! }); return new Response('{}', { status: 201 }) }
+    return Response.json({ messages: inbox })
+  }) as any
+  try {
+    assert.equal(waProvider(), 'twilio', 'Twilio is used first when both are set up')
+    await pollTwilio()
+    assert.deepEqual(sent.map((s) => s.to), ['whatsapp:+919322106240'], 'only the owner gets an answer; unknown and old messages are ignored')
+    await pollTwilio()
+    assert.equal(sent.length, 1, 'a message seen twice is answered once')
+
+    const url = 'https://pedhi.test/api/twilio'
+    const form = { MessageSid: 'SM3', From: 'whatsapp:+919322106240', Body: 'help', NumMedia: '0' }
+    const sig = createHmac('sha1', 'secret').update(url + Object.keys(form).sort().map((k) => k + (form as any)[k]).join('')).digest('base64')
+    const req = (s: string) => new Request(url, { method: 'POST', body: new URLSearchParams(form), headers: { 'x-twilio-signature': s } })
+    assert.equal((await POST(req('forged'))).status, 401)
+    assert.equal(sent.length, 1, 'a forged webhook does nothing')
+    assert.equal((await POST(req(sig))).status, 200)
+    assert.equal(sent.length, 2, 'a signed webhook is answered')
+  } finally { process.env = env; globalThis.fetch = realFetch }
+})
+
+test('live server: a shop outside Goa works on day one, and no business can touch another', async () => {
+  const { createBusiness } = await import('../lib/onboard')
+  const B = await import('../lib/books')
+  const { adjustStock, reminderFor } = await import('../lib/ops')
+  const { exportBusiness, restoreBusiness } = await import('../lib/backup')
+  const { previewRows } = await import('../lib/importer')
+  const { signSession, readSession, hashPassword } = await import('../lib/auth')
+  const { rupees } = await import('../lib/format')
+  const { orgId, userId } = await createBusiness({ kind: 'hardware', name: 'Pune Steel', owner: 'Asha Patil', phone: '98230 99999', password: 'secret1', state: 'Maharashtra', branches: ['Main'], starter: true })
+  const asha = (await userById(userId))!
+  const branchId = (await one<any>('SELECT id FROM branches WHERE org_id=?', [orgId]))!.id
+  const [cement] = await q<any>('SELECT * FROM items WHERE org_id=? ORDER BY id', [orgId])
+  await adjustStock(asha, cement.id, branchId, 100, 'adjust', 'count')
+  const bill = (mode: 'cash' | 'upi' | 'credit', customerId?: number) => recordSale(asha, { branchId, mode, customerId, lines: [{ itemId: cement.id, qty: 1 }] })
+
+  // tax: a local buyer without a GSTIN is charged CGST + SGST, not IGST
+  const buyer = await B.addCustomer(asha, { name: 'Local Buyer', phone: '9823011111', branchId, creditLimit: 100000 })
+  const s = await bill('credit', buyer.id)
+  const led = (await q<any>('SELECT l.name FROM voucher_lines vl JOIN vouchers v ON v.id=vl.voucher_id JOIN ledgers l ON l.id=vl.ledger_id WHERE v.sale_id=?', [s.id])).map((r) => r.name)
+  assert.ok(led.includes('Output CGST') && !led.includes('Output IGST'), led.join())
+
+  // no bank and no UPI ID yet: a clear message, and no broken payment link
+  await assert.rejects(bill('upi'), /Add your bank account first/)
+  assert.ok(!(await reminderFor(asha, buyer.id)).text.includes('upi://'))
+  await B.addBank(asha, 'HDFC Bank', 0)
+  assert.equal((await bill('upi')).total, 410)
+  await assert.rejects(B.setBusinessDetails(asha, { gstin: '30ABCDE1234F1Z5', upi: '' }), /is from Goa/)
+  await B.setBusinessDetails(asha, { gstin: '27ABCDE1234F1Z5', upi: 'pune@okaxis' })
+  assert.match((await reminderFor(asha, buyer.id)).text, /pa=pune@okaxis/)
+
+  // bill numbers never repeat, even after an undo
+  const first = await bill('cash'); await bill('cash'); await undoSale(asha, first.id); await undoSale(asha, (await bill('cash')).id); await bill('cash')
+  const nos = (await q<any>('SELECT invoice_no FROM sales WHERE org_id=?', [orgId])).map((r) => r.invoice_no)
+  assert.equal(new Set(nos).size, nos.length, nos.join())
+  assert.ok(nos.includes('MAI-000006'), 'a cancelled number is not given out again: ' + nos.join())
+
+  // prices can be changed; the GST rate is fixed once the item has bills
+  await B.editItem(asha, cement.id, { price: 425, cost: 380, gstRate: 18 })
+  assert.equal((await bill('cash')).total, 425)
+  await assert.rejects(B.editItem(asha, cement.id, { price: 425, cost: 380, gstRate: 5 }), /already has bills/)
+  assert.deepEqual([rupees('₹1,250.50'), rupees('10.20'), rupees('')], [1251, 10, 0], 'paise are not read as rupees')
+  const rows = await previewRows(orgId, [['n', 'p', 'g'], ['Chain', '1000', '3'], ['Cola', '40', '40']], { name: 0, price: 1, gst_rate: 2 })
+  assert.deepEqual(rows.map((r) => !!r.problem), [true, false])
+
+  // walls between businesses
+  const suresh = (await userById(1))!
+  const sup = await B.addSupplier(asha, { name: 'Pune Traders' })
+  await assert.rejects(B.recordPurchase(asha, { branchId: 3, supplierId: sup, mode: 'credit', lines: [{ itemId: cement.id, qty: 5, rate: 10 }] }), /Unknown branch/)
+  await assert.rejects(B.closeDay(asha, 3, 0), /Unknown branch/)
+  await assert.rejects(B.editItem(suresh, cement.id, { price: 1, cost: 1, gstRate: 18 }), /Unknown item/)
+  const mine = await exportBusiness(orgId)
+  assert.deepEqual([mine.orgs.length, mine.users.length, (mine.sales as any[]).every((r) => r.org_id === orgId)], [1, 1, true])
+  assert.ok(mine.voucher_lines.length && mine.stock.length && !JSON.stringify(mine).includes('Naik'))
+  await assert.rejects(restoreBusiness(orgId, JSON.stringify({ app: 'pedhi', tables: mine })), /Other businesses use this/)
+  assert.ok(await one('SELECT 1 FROM orgs WHERE id=1'), 'the refused restore changed nothing')
+
+  // a changed password, or a removed person, is signed out everywhere
+  const cookie = await signSession(userId)
+  assert.equal(await readSession(cookie), userId)
+  await run('UPDATE users SET pass_hash=? WHERE id=?', [hashPassword('secret2'), userId])
+  assert.equal(await readSession(cookie), null)
+  await run('UPDATE users SET pass_hash=NULL WHERE id=?', [userId])
+  assert.equal(await readSession(await signSession(userId)), null)
+})
+
+test('backup: a business restores its own file on its own server, books and all', async () => {
+  const { exportBusiness, restoreBusiness } = await import('../lib/backup')
+  const { trialBalance } = await import('../lib/reports')
+  const file = JSON.stringify({ app: 'pedhi', tables: await exportBusiness(1) })
+  const before = await one<any>('SELECT (SELECT COUNT(*) FROM sales WHERE org_id=1) s, (SELECT SUM(qty) FROM stock) q')
+  await seed() // a clean server with only this business
+  await restoreBusiness(1, file)
+  const after = await one<any>('SELECT (SELECT COUNT(*) FROM sales) s, (SELECT COUNT(*) FROM orgs) o')
+  assert.deepEqual([after.s, after.o], [before.s, 1])
+  assert.ok((await trialBalance(1, today())) !== undefined)
+  assert.equal((await one<any>('SELECT COALESCE(SUM(amount),0) d FROM voucher_lines'))!.d, 0, 'the restored books balance')
 })

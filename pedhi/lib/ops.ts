@@ -60,7 +60,8 @@ export async function recordSale(u: User, input: SaleInput) {
   if (u.role === 'ca') throw new OpError('The CA login is read-only.')
   await assertOpen(u.org_id, day)
   const id = await tx(async (t) => {
-    const n = (await one<any>('SELECT COUNT(*) n FROM sales WHERE branch_id=?', [input.branchId], t))!.n + 1
+    // Bill numbers must never repeat. An undone bill leaves its stock movement behind, so its number stays used.
+    const n = ((await one<any>(`SELECT MAX(CAST(SUBSTR(ref, ?) AS INTEGER)) n FROM stock_moves WHERE branch_id=? AND type='sale'`, [branch.code.length + 2, input.branchId], t))!.n ?? 0) + 1
     const invoice = `${branch.code}-${String(n).padStart(6, '0')}`
     const saleId = await run(
       `INSERT INTO sales (org_id, branch_id, customer_id, user_id, day, ts, invoice_no, total, tax, cost_total, mode, source)
@@ -133,37 +134,16 @@ export async function adjustStock(u: User, itemId: number, branchId: number, qty
   await audit(u, u.org_id, type, `${qty > 0 ? '+' : ''}${qty} ${it.unit} ${it.name} (${ref})`)
 }
 
-export async function transferStock(u: User, itemId: number, from: number, to: number, qty: number) {
-  if (u.role === 'staff' || u.role === 'ca') throw new OpError('Transfers need a manager or the owner.')
-  if (u.branch_id && u.branch_id !== from && u.branch_id !== to) throw new OpError(`You can only move stock in or out of ${u.branch}.`)
-  if (!Number.isInteger(qty) || qty <= 0 || from === to) throw new OpError('Pick two branches and a quantity above zero.')
-  const it = await one<any>('SELECT name, unit FROM items WHERE id=? AND org_id=?', [itemId, u.org_id])
-  const bs = await q<any>('SELECT id, name FROM branches WHERE org_id=? AND id IN (?,?)', [u.org_id, from, to])
-  if (!it || bs.length !== 2) throw new OpError('Unknown item or branch.')
-  const name = (id: number) => bs.find((b) => b.id === id).name
-  await tx(async (t) => {
-    const have = (await one<any>('SELECT qty FROM stock WHERE item_id=? AND branch_id=?', [itemId, from], t))?.qty ?? 0
-    if (have < qty) throw new OpError(`${name(from)} only has ${have} ${it.unit}.`)
-    await run('UPDATE stock SET qty = qty - ? WHERE item_id=? AND branch_id=?', [qty, itemId, from], t)
-    await run('INSERT INTO stock (item_id, branch_id, qty) VALUES (?,?,?) ON CONFLICT (item_id, branch_id) DO UPDATE SET qty = qty + excluded.qty', [itemId, to, qty], t)
-    const ref = `Transfer ${name(from)} → ${name(to)}`
-    for (const [b, n] of [[from, -qty], [to, qty]])
-      await run('INSERT INTO stock_moves (org_id, item_id, branch_id, day, type, qty, ref, user_id) VALUES (?,?,?,?,?,?,?,?)',
-        [u.org_id, itemId, b, today(), 'transfer', n, ref, u.id], t)
-  })
-  await audit(u, u.org_id, 'transfer', `${qty} ${it.unit} ${it.name}: ${name(from)} → ${name(to)}`)
-  return { item: it.name, unit: it.unit, from: name(from), to: name(to), qty }
-}
-
 /** Payment reminder text with a UPI deep link the customer can tap to pay. */
 export async function reminderFor(u: User, customerId: number, lang: 'en' | 'hi' = 'en') {
   const r = (await receivables({ orgId: u.org_id })).find((x) => x.customer_id === customerId)
   const org = await one<any>('SELECT name, upi_id FROM orgs WHERE id=?', [u.org_id])
   if (!r || !org) throw new OpError('Unknown customer.')
+  if (!r.phone) throw new OpError(`Add a mobile number for ${r.name} first.`)
   const amt = r.outstanding.toLocaleString('en-IN')
-  const upi = `upi://pay?pa=${org.upi_id}&pn=${encodeURIComponent(org.name)}&am=${r.outstanding}&cu=INR&tn=${encodeURIComponent('Account ' + r.name)}`
+  const upi = org.upi_id && `upi://pay?pa=${org.upi_id}&pn=${encodeURIComponent(org.name)}&am=${r.outstanding}&cu=INR&tn=${encodeURIComponent('Account ' + r.name)}`
   const text = lang === 'hi'
-    ? `Namaste ${r.name} ji,\n${org.name} mein aapka ₹${amt} baki hai (sabse purana bill ${r.oldest_days} din ka).\nIs link se UPI kar sakte hain:\n${upi}\nDhanyavaad 🙏`
-    : `Hello ${r.name},\nA gentle reminder from ${org.name}: ₹${amt} is outstanding on your account (oldest bill ${r.oldest_days} days).\nYou can pay by UPI here:\n${upi}\nThank you 🙏`
+    ? `Namaste ${r.name} ji,\n${org.name} mein aapka ₹${amt} baki hai (sabse purana bill ${r.oldest_days} din ka).\n${upi ? `Is link se UPI kar sakte hain:\n${upi}\n` : ''}Dhanyavaad 🙏`
+    : `Hello ${r.name},\nA gentle reminder from ${org.name}: ₹${amt} is outstanding on your account (oldest bill ${r.oldest_days} days).\n${upi ? `You can pay by UPI here:\n${upi}\n` : ''}Thank you 🙏`
   return { text, phone: r.phone, upi, amount: r.outstanding, name: r.name, wa: `https://wa.me/${r.phone}?text=${encodeURIComponent(text)}` }
 }

@@ -37,10 +37,10 @@ Every screen updates on its own when anyone at any branch saves a bill, payment 
 Press Remind (or Remind all overdue) to prepare a polite WhatsApp message with a UPI link for the exact amount. Open each one in WhatsApp to send it.
 To record money received, open the customer and use Record a payment, or Books → Money came in. Notes on a customer ("pays after the monsoon contract") are kept for the family and used by Ask Pedhi.` },
   { id: 'stock', title: 'Stock across branches', href: '/inventory', body: `Stock shows every item in every branch side by side. Red is out of stock, amber will run out before the supplier can deliver, grey has not sold in 60 days.
-Tap a cell to see it in other branches. Transfer in moves stock from another branch. Correct count fixes damage or a wrong count (manager or owner).
+Tap a cell to see it in other branches. Transfer asks another branch to send stock. Prices changes what the item sells for. Count fixes damage or a wrong count (manager or owner).
 Stock that arrives with a supplier bill must be recorded as a purchase in Books (Bought stock), so the GST credit and what you owe the supplier are recorded too.` },
-  { id: 'transfer', title: 'Moving stock between branches', href: '/inventory', body: `When one branch runs out and another has plenty, the Today screen suggests a transfer with the right quantity. Tap it to move the stock.
-You can also open Stock, tap the branch that needs it, choose Transfer in, pick the branch to take it from and the quantity.
+  { id: 'transfer', title: 'Moving stock between branches', href: '/inventory', body: `When one branch runs out and another has plenty, the Today screen suggests a transfer with the right quantity. Tap it and the sending branch is told: they press Sent when it leaves, the other branch presses Received when it arrives, and you get a notification when it is done. The bell at the top shows every step.
+You can also open Stock, tap the branch that needs it, choose Transfer, pick the branch to take it from and the quantity.
 Transfers between branches of the same business in the same state carry no GST and no accounting entry; only stock moves.` },
   { id: 'books', title: 'Books: keeping accounts without an accountant', href: '/books', body: `Books keeps proper double-entry accounts, the way Tally does, but you only answer plain questions. Choose what happened: Money came in, Bought stock, Paid a supplier, Paid an expense, Moved money, or Owner money. Sales are recorded automatically from bills.
 Or tap Tell Pedhi and say it: "HDFC se 4500 bijli ka bill bhara". Pedhi fills the form; you check and save.

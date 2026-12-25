@@ -68,6 +68,11 @@ CREATE TABLE IF NOT EXISTS purchases (
 CREATE TABLE IF NOT EXISTS purchase_items (id INTEGER PRIMARY KEY, purchase_id INTEGER NOT NULL, item_id INTEGER NOT NULL, qty INTEGER NOT NULL, rate INTEGER NOT NULL, expiry TEXT);
 -- What a WhatsApp message would do, held until the sender replies YES (one per person)
 CREATE TABLE IF NOT EXISTS pending (user_id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL, action TEXT NOT NULL, ts TEXT NOT NULL);
+-- WhatsApp message ids already handled (Twilio polling and webhook can both see one message)
+CREATE TABLE IF NOT EXISTS wa_seen (sid TEXT PRIMARY KEY, ts TEXT NOT NULL);
+-- Branch-to-branch transfers as a hand-off: requested → sent (stock leaves) → received (stock arrives)
+CREATE TABLE IF NOT EXISTS transfers (id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL, item_id INTEGER NOT NULL, from_branch INTEGER NOT NULL, to_branch INTEGER NOT NULL, qty INTEGER NOT NULL, status TEXT NOT NULL, requested_by INTEGER NOT NULL, sent_by INTEGER, received_by INTEGER, ts_requested TEXT NOT NULL, ts_sent TEXT, ts_received TEXT);
+CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL, user_id INTEGER NOT NULL, ts TEXT NOT NULL, text TEXT NOT NULL, href TEXT NOT NULL, read INTEGER NOT NULL DEFAULT 0);
 -- Goods coming back: from a customer (credit note) or to a supplier (debit note)
 CREATE TABLE IF NOT EXISTS returns (
   id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('sale','purchase')), branch_id INTEGER NOT NULL,
@@ -93,4 +98,4 @@ CREATE INDEX IF NOT EXISTS moves_item ON stock_moves (item_id, branch_id);
 
 export const TABLES = ['orgs', 'branches', 'users', 'items', 'stock', 'stock_moves', 'customers', 'sales',
   'sale_items', 'payments', 'cash_closings', 'insights', 'briefs', 'messages', 'audit',
-  'suppliers', 'ledgers', 'vouchers', 'voucher_lines', 'purchases', 'purchase_items', 'period_locks', 'returns', 'return_items', 'pending']
+  'suppliers', 'ledgers', 'vouchers', 'voucher_lines', 'purchases', 'purchase_items', 'period_locks', 'returns', 'return_items', 'pending', 'transfers', 'notifications']

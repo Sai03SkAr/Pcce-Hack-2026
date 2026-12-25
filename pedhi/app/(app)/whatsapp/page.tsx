@@ -1,5 +1,7 @@
+import { redirect } from 'next/navigation'
 import { thread } from '@/lib/ingest'
 import { allUsers, getUser, isFamily } from '@/lib/session'
+import { isDemo } from '@/lib/seed'
 import { waEnabled } from '@/lib/whatsapp'
 import { Simulator } from './Simulator'
 
@@ -21,12 +23,13 @@ const GENERIC: Record<string, string[]> = {
 
 export default async function WhatsApp({ searchParams }: PageProps<'/whatsapp'>) {
   const me = await getUser()
+  if (me.role === 'ca') redirect('/books')
   const sp = await searchParams
   const people = isFamily(me) ? (await allUsers()).filter((u) => u.org_id === me.org_id && u.role !== 'ca') : [me]
   const as = people.find((p) => p.id === Number(sp.as)) ?? (isFamily(me) ? people.find((p) => p.role === 'staff' && p.branch_id === 3) ?? me : me)
   const msgs = await thread(me.org_id, as.id)
   return (
     <Simulator me={{ id: me.id, family: isFamily(me) }} people={people.map((p) => ({ id: p.id, name: p.name, title: p.title, role: p.role, phone: p.phone }))}
-      as={{ id: as.id, name: as.name, title: as.title, role: as.role, lang: as.lang }} msgs={msgs} samples={me.org_id === 1 ? SAMPLES[as.role] : GENERIC[as.role]} live={waEnabled()} org={me.org} />
+      as={{ id: as.id, name: as.name, title: as.title, role: as.role, lang: as.lang }} msgs={msgs} samples={isDemo(me.org_id) ? SAMPLES[as.role] : GENERIC[as.role]} live={waEnabled()} org={me.org} />
   )
 }

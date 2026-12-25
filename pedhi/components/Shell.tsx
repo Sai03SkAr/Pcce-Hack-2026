@@ -2,13 +2,14 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useEffect, useState, useTransition } from 'react'
-import { BookOpenText, Boxes, Calculator, Landmark, Building2, ChevronDown, LifeBuoy, Menu, X, History, LogOut, MessageCircle, ReceiptIndianRupee, RotateCcw, Sparkles, Sun, Upload, UserCog, Users } from 'lucide-react'
+import { Bell, BookOpenText, Boxes, Calculator, Landmark, Building2, ChevronDown, LifeBuoy, Menu, X, History, LogOut, MessageCircle, ReceiptIndianRupee, RotateCcw, Sparkles, Sun, Upload, UserCog, Users } from 'lucide-react'
 import { logout, setBranch, setLang } from '@/app/actions'
 import { Wordmark } from './Logo'
 import { HelpWidget } from './HelpWidget'
 import { InstallApp } from './InstallApp'
 import { Live } from './Live'
 import { ResetDemo } from './ResetDemo'
+import { TransferTasks, type Task } from './TransferTasks'
 
 type Item = { href: string; label: string; icon: typeof Sun; who: string[] }
 const NAV: Item[] = [
@@ -29,9 +30,10 @@ const NAV: Item[] = [
 export type ShellProps = {
   user: { name: string; role: string; title: string; branch: string | null; org: string; demo: boolean }
   branches: { id: number; name: string }[]; branchId: number | null; lang: 'en' | 'hi'; ai: boolean; children: React.ReactNode
+  tasks: Task[]; unread: number
 }
 
-export function Shell({ user, branches, branchId, lang, ai, children }: ShellProps) {
+export function Shell({ user, branches, branchId, lang, ai, children, tasks, unread }: ShellProps) {
   const path = usePathname()
   const [pending, start] = useTransition()
   const [more, setMore] = useState(false)
@@ -103,9 +105,13 @@ export function Shell({ user, branches, branchId, lang, ai, children }: ShellPro
             {branchPicker}
             {user.branch && <span className="chip chip-gold h-8 px-3 text-[13px]"><Building2 className="size-3.5" />{user.branch}</span>}
             {langToggle}
+            <Link href="/inbox" aria-label={`Notifications${unread ? `, ${unread} new` : ''}`} className="relative grid size-9 shrink-0 place-items-center rounded-[9px] border border-line-2 bg-card text-ink-2 hover:text-ink">
+              <Bell className="size-[18px]" />
+              {unread > 0 && <span className="absolute -right-1.5 -top-1.5 grid min-w-5 place-items-center rounded-full bg-bahi px-1 text-[11px] font-semibold leading-5 text-[#fff6e6]">{unread > 9 ? '9+' : unread}</span>}
+            </Link>
           </div>
         </header>
-        <main className={`mx-auto max-w-[1240px] px-4 pb-28 pt-5 sm:px-6 lg:px-8 lg:pb-12 transition-opacity ${pending ? 'opacity-60' : ''}`}>{children}</main>
+        <main className={`mx-auto max-w-[1240px] px-4 pb-28 pt-5 sm:px-6 lg:px-8 lg:pb-12 transition-opacity ${pending ? 'opacity-60' : ''}`}><TransferTasks tasks={tasks} />{children}</main>
       </div>
 
       <HelpWidget />

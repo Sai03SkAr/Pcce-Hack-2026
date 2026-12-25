@@ -1,7 +1,8 @@
 import { redirect } from 'next/navigation'
-import { q } from '@/lib/db'
+import { one, q } from '@/lib/db'
 import { today } from '@/lib/format'
 import { accounts } from '@/lib/books'
+import { STATES } from '@/lib/onboard'
 import { booksFrom, ledgerBalances } from '@/lib/reports'
 import { receivables } from '@/lib/metrics'
 import { getScope, getUser } from '@/lib/session'
@@ -20,6 +21,7 @@ export default async function NewEntry({ searchParams }: PageProps<'/books/new'>
     q<any>('SELECT id, name FROM branches WHERE org_id=? AND (? IS NULL OR id=?) ORDER BY id', [u.org_id, u.branch_id, u.branch_id]),
     q<any>(`SELECT id, name, grp FROM ledgers WHERE org_id=? AND grp IN ('Indirect Expenses','Direct Expenses') ORDER BY id`, [u.org_id]),
   ])
+  const org = (await one<{ state: string }>('SELECT state FROM orgs WHERE id=?', [u.org_id]))!
   const balOf = (id: number) => bal.find((b) => b.id === id)?.closing ?? 0
   let draft: any = null
   try { draft = typeof sp.d === 'string' ? JSON.parse(sp.d) : null } catch {}
@@ -30,7 +32,8 @@ export default async function NewEntry({ searchParams }: PageProps<'/books/new'>
       accounts={accs.filter((a) => !u.branch_id || a.grp === 'Bank Accounts' || a.branch_id === u.branch_id).map((a) => ({ id: a.id, name: a.name, bank: a.grp === 'Bank Accounts', branch_id: a.branch_id, balance: balOf(a.id) }))}
       customers={rec.map((r) => ({ id: r.customer_id, name: r.name, owes: r.outstanding }))}
       suppliers={suppliers.map((s) => ({ id: s.id, name: s.name, state: s.state, owes: -balOf(s.ledger_id) }))}
-      items={items} branches={branches} defaultBranch={scope.branchId ?? u.branch_id ?? 1} expenses={expenses}
+      items={items} branches={branches} defaultBranch={scope.branchId ?? u.branch_id ?? branches[0].id} expenses={expenses}
+      homeState={org.state} states={STATES}
       isFamily={u.role === 'owner' || u.role === 'family'}
     />
   )

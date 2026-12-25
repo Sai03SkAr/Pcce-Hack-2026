@@ -146,6 +146,16 @@ Phones only offer "Install" on an **https** link, so the laptop needs a tunnel:
 Follow `tally-test-pack/HOW-TO-TEST-IN-TALLY.md`. If the Trial Balance matches, you can tell judges "tested in TallyPrime". If Tally shows errors, send me the `tally.imp` file and I'll fix it.
 
 ### Step 6. Real WhatsApp on +91 93221 06240 (for the judges)
+
+**Easiest way: Twilio (recommended, 10 minutes, no link to paste).** Pedhi asks Twilio for new messages every 4 seconds, so it works on any Wi-Fi even when the tunnel link dies. Voice notes work too: Pedhi turns them into text with Groq Whisper and replies with what it heard.
+1. Make a free account at **twilio.com** (your email, password and phone code; only you can do this).
+2. In the Twilio console: **Messaging → Try it out → Send a WhatsApp message**. It shows a code like **join silver-tiger**.
+3. From the phone shown as the tester (on this account **+91 93229 57320**, which is Anita in the demo), send that exact text (here **join twilio-trial**) on WhatsApp to the number shown (here **+1 737 250 8034**). Twilio replies that you joined. (Redo it every 72 hours; each demo phone joins the same way.)
+4. From the console home page, copy **Account SID** and **Auth Token** into `pedhi/.env.local` as `TWILIO_ACCOUNT_SID=` and `TWILIO_AUTH_TOKEN=` (or paste them to me and I'll do it), then restart Pedhi. The server log says "Twilio WhatsApp: checking for new messages every 4 seconds".
+5. Test: send **hi**, then **brief**, then "Dhavalikar ko 10 bori ACC cement udhaar" and reply **haan**, then a voice note.
+Twilio sandbox notes: replies start with a short "Sent from your Twilio trial account" line, and the 7 am brief only reaches you if you messaged within the last 24 hours (send "hi" the night before). When Twilio is set, it is used instead of Meta; the Meta steps below are only the alternative.
+
+**Alternative: Meta WhatsApp Cloud API** (needs a working https link pasted into Meta):
 Pedhi already knows this number: it belongs to **Suresh Naik (owner)** in the demo data, so messages from that phone are read as the owner's. Meta gives a free **test business number**. Your phone (+91 93221 06240) chats with that test number, and Pedhi answers through it.
 
 **A. Create the WhatsApp app on Meta (15 minutes, only you can do this: it needs your Facebook login)**
@@ -192,19 +202,8 @@ Save, then restart Pedhi. Stop it with Ctrl+C and start it again, or double-clic
 - To put the number on someone else (e.g. Raju, to show staff billing): sign in as the owner → **People** → move **+91 93221 06240** to that person. Remove it from Suresh first, since one number can belong to one person only.
 - Without these steps, the **WhatsApp** screen in the app is a full simulator of the same flow, and nothing breaks.
 
-### Step 7 (optional). A permanent public link (Vercel + Turso, free tiers)
-1. The code is already on GitHub: https://github.com/Sai03SkAr/Pcce-Hack-2026. In Vercel set the **Root Directory** to `pedhi`.
-2. Create a free database at https://turso.tech, and copy its URL and token.
-3. Import the repo at https://vercel.com, and set environment variables `DATABASE_URL`, `DATABASE_AUTH_TOKEN` (and `ANTHROPIC_API_KEY` if you have one).
-4. Deploy. The first visit fills the database with the demo story. Install the app on phones from this link; it never changes.
-
-### Step 7b (optional). Automatic reminders that send themselves
-Once deployed on Vercel (Step 7) with real WhatsApp (Step 6): add an environment variable `CRON_SECRET` (copy the value already generated in `pedhi/.env.local`). `vercel.json` already runs the reminder job every morning at 10:00 IST. Then the owner switches on **Udhaar → Automatic reminders**. Until then, **Send today's now** prepares the messages for you to send.
-
-### Step 8 (before any real business uses it, not for the hackathon)
-- A CA reviews the ledger and GST rules (ask them to check `TALLY_RESEARCH_AND_ACCOUNTING_PLAN.md` section 3).
-- Take a backup every week: **Books → CA pack → Download backup**.
-- Change every demo password (People screen), consider OTP login, set `WHATSAPP_APP_SECRET` (the signature check refuses unsigned messages in production), and set up daily database backups.
+### Step 7. Put Pedhi live for real shops
+Follow **[docs/GO_LIVE.md](docs/GO_LIVE.md)**. It covers the server, https, backups, the first pilot shops, real WhatsApp, what a CA must check, and the monthly cost. (The older Vercel + Turso idea is dropped: Pedhi's 7 am brief, its one-writer database and its sign-in lockout all need one server that is always on.)
 
 ---
 

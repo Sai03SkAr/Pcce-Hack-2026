@@ -2,6 +2,7 @@
 import { z } from 'zod'
 import { one, q, run, tx } from './db'
 import { aiEnabled, FAST, parseWith } from './llm'
+import { CURRENT_RATES, RATES } from './books'
 import { audit } from './ops'
 import { today } from './format'
 import type { User } from './session'
@@ -97,7 +98,8 @@ export async function previewRows(orgId: number, rows: string[][], m: Mapping): 
     const hit = existing.find((e) => e.name.toLowerCase() === name.toLowerCase())
     const problem = !name ? 'No item name'
       : Number.isNaN(price) && !hit ? 'No selling price'
-      : !Number.isNaN(qty) && (qty < 0 || !Number.isInteger(qty)) ? 'Stock must be a whole number' : null
+      : !Number.isNaN(qty) && (qty < 0 || !Number.isInteger(qty)) ? 'Stock must be a whole number'
+      : !hit && !Number.isNaN(gst) && !CURRENT_RATES.includes(gst) ? 'GST must be 0, 5, 18 or 40%' : null
     return {
       name, category: get(r, 'category') || 'General', unit: get(r, 'unit') || 'pc',
       cost: Number.isNaN(cost) ? Math.round((Number.isNaN(price) ? 0 : price) * 0.85) : Math.round(cost),
@@ -110,7 +112,8 @@ export async function previewRows(orgId: number, rows: string[][], m: Mapping): 
 /** New items are created; existing ones (same name) get their stock in this branch set to the sheet's count. */
 export async function commitImport(u: User, branchId: number, rows: Preview[]) {
   let created = 0, updated = 0
-  const ok = rows.filter((r) => !r.problem)
+  // the rows come back from the browser, so the numbers are checked again here
+  const ok = rows.filter((r) => !r.problem && r.name && Number.isInteger(r.qty) && r.qty >= 0 && Number.isInteger(r.price) && r.price >= 0 && Number.isInteger(r.cost) && r.cost >= 0 && RATES.includes(r.gst_rate))
   await tx(async (t) => {
     for (const r of ok) {
       let item = await one<any>('SELECT id FROM items WHERE org_id=? AND lower(name)=lower(?)', [u.org_id, r.name], t)

@@ -1,8 +1,9 @@
 'use client'
 import { useMemo, useState, useTransition } from 'react'
-import { ArrowRightLeft, PackagePlus, Pencil, Search, X } from 'lucide-react'
+import { ArrowRightLeft, IndianRupee, PackagePlus, Pencil, Search, X } from 'lucide-react'
 import Link from 'next/link'
 import { doAdjust, doTransfer } from '@/app/actions'
+import { EditItem } from './EditItem'
 import { NewItem } from './NewItem'
 import type { StockRow } from '@/lib/metrics'
 
@@ -122,7 +123,7 @@ export function StockGrid({ rows, branches, focus, canManage, myBranch, money, f
 function StockPanel({ row, all, branches, canManage, canPurchase, onClose }: {
   row: StockRow; all: StockRow[]; branches: { id: number; name: string }[]; canManage: boolean; canPurchase: boolean; onClose: () => void
 }) {
-  const [tab, setTab] = useState<'purchase' | 'transfer' | 'adjust'>(canPurchase ? 'purchase' : 'transfer')
+  const [tab, setTab] = useState<'purchase' | 'transfer' | 'adjust' | 'prices'>(canPurchase ? 'purchase' : 'transfer')
   const donor = all.filter((r) => r.branch_id !== row.branch_id).sort((a, b) => b.qty - a.qty)[0]
   const [qty, setQty] = useState(String(Math.max(1, Math.ceil(row.avg_daily * 14) - row.qty)))
   const [from, setFrom] = useState(donor?.branch_id ?? 0)
@@ -135,7 +136,7 @@ function StockPanel({ row, all, branches, canManage, canPurchase, onClose }: {
       : await doAdjust(row.item_id, row.branch_id, n, reason)
     setMsg(r.ok ? { ok: true, text: r.message ?? 'Saved.' } : { ok: false, text: r.error })
   })
-  const tabs = [canPurchase && ['purchase', 'Stock received', PackagePlus], canManage && ['transfer', 'Transfer in', ArrowRightLeft], canManage && ['adjust', 'Correct count', Pencil]].filter(Boolean) as [typeof tab, string, typeof X][]
+  const tabs = [canPurchase && ['purchase', 'Received', PackagePlus], canManage && ['transfer', 'Transfer', ArrowRightLeft], canManage && ['adjust', 'Count', Pencil], canManage && ['prices', 'Prices', IndianRupee]].filter(Boolean) as [typeof tab, string, typeof X][]
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/45 backdrop-blur-[2px]" onClick={onClose}>
@@ -154,7 +155,7 @@ function StockPanel({ row, all, branches, canManage, canPurchase, onClose }: {
           <div className="mt-6">
             <div className="flex gap-1 rounded-[10px] bg-paper-2 p-1">{tabs.map(([k, l, I]) => (
               <button key={k} onClick={() => { setTab(k); setMsg(null); if (k === 'adjust') setQty('') }} className={`flex flex-1 items-center justify-center gap-1.5 rounded-[8px] py-1.5 text-[12.5px] font-semibold ${tab === k ? 'bg-card shadow-[var(--shadow)]' : 'text-muted'}`}><I className="size-3.5" />{l}</button>))}</div>
-            <div className="mt-4 space-y-3">
+            {tab === 'prices' ? <EditItem row={row} /> : <div className="mt-4 space-y-3">
               {tab === 'transfer' && (
                 <label className="block text-[13px] font-medium">From
                   <select value={from} onChange={(e) => setFrom(+e.target.value)} className="input mt-1">
@@ -166,10 +167,10 @@ function StockPanel({ row, all, branches, canManage, canPurchase, onClose }: {
               {tab === 'adjust' && <label className="block text-[13px] font-medium">Reason<input value={reason} onChange={(e) => setReason(e.target.value)} className="input mt-1" placeholder="2 bags torn in the rain" /></label>}
               {tab === 'purchase'
                 ? <Link href={`/books/new?a=purchase&item=${row.item_id}&branch=${row.branch_id}&qty=${n || 1}`} className="btn btn-primary w-full">Record the supplier bill for {n || ''} {row.unit}</Link>
-                : <button onClick={submit} disabled={pending || !n} className="btn btn-primary w-full">{pending ? 'Saving…' : tab === 'transfer' ? `Move ${n || ''} ${row.unit} to ${row.branch}` : 'Save correction'}</button>}
+                : <button onClick={submit} disabled={pending || !n} className="btn btn-primary w-full">{pending ? 'Saving…' : tab === 'transfer' ? `Ask for ${n || ''} ${row.unit} to come to ${row.branch}` : 'Save correction'}</button>}
               {tab === 'purchase' && <p className="text-[12.5px] text-muted">Stock that arrives with a bill is a purchase: it adds the stock, the GST credit and what you owe the supplier, in one step.</p>}
               {msg && <p role="status" className={`text-[13px] ${msg.ok ? 'text-leaf' : 'text-bahi'}`}>{msg.text}</p>}
-            </div>
+            </div>}
           </div>
         ) : <p className="mt-6 text-[13px] text-muted">You can only change stock in your own branch.</p>}
       </aside>

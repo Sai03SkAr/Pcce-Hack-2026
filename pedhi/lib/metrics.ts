@@ -60,6 +60,7 @@ export const topItems = (s: Scope, from: string, to: string, limit = 8, by: 'rev
 
 export type StockRow = {
   item_id: number; name: string; category: string; unit: string; cost: number; price: number; lead_days: number
+  gst_rate: number; hsn: string | null; aliases: string
   branch_id: number; branch: string; qty: number; reorder_level: number; value: number
   avg_daily: number; cover_days: number | null; last_sold: string | null; days_since_sold: number | null
   status: 'out' | 'low' | 'dead' | 'ok'
@@ -67,7 +68,7 @@ export type StockRow = {
 export async function stockStatus(s: Scope): Promise<StockRow[]> {
   const T = today()
   const rows = await q<any>(
-    `SELECT i.id item_id, i.name, i.category, i.unit, i.cost, i.price, i.lead_days, st.branch_id, b.name branch,
+    `SELECT i.id item_id, i.name, i.category, i.unit, i.cost, i.price, i.gst_rate, i.hsn, i.aliases, i.lead_days, st.branch_id, b.name branch,
        st.qty, st.reorder_level, st.qty*i.cost value, COALESCE(v.q28,0)/28.0 avg_daily, v.last_sold,
        (SELECT MIN(m.day) FROM stock_moves m WHERE m.item_id=st.item_id AND m.branch_id=st.branch_id) first_in
      FROM stock st JOIN items i ON i.id=st.item_id JOIN branches b ON b.id=st.branch_id

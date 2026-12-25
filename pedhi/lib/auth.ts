@@ -1,5 +1,6 @@
 // Passwords and the sign-in cookie. Passwords are stored as salted scrypt hashes; the cookie carries
-// the user id plus an HMAC, so it can't be edited to become someone else.
+// the user id plus an HMAC, so it can't be edited to become someone else. The HMAC covers the password hash too:
+// changing a password, or removing a person, signs them out on every device.
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { one, run } from './db'
 
@@ -27,14 +28,18 @@ async function secret() {
 
 const mac = (key: string, body: string) => createHmac('sha256', key).update(body).digest('hex')
 
+const passOf = async (userId: number) => (await one<{ pass_hash: string | null }>('SELECT pass_hash FROM users WHERE id=?', [userId]))?.pass_hash
+
 export async function signSession(userId: number) {
-  return `${userId}.${mac(await secret(), String(userId))}`
+  return `${userId}.${mac(await secret(), `${userId}.${await passOf(userId)}`)}`
 }
 
 export async function readSession(token: string | undefined) {
   const [id, sig] = (token ?? '').split('.')
   if (!id || !sig) return null
-  const want = Buffer.from(mac(await secret(), id)), got = Buffer.from(sig)
+  const pass = await passOf(Number(id))
+  if (!pass) return null
+  const want = Buffer.from(mac(await secret(), `${id}.${pass}`)), got = Buffer.from(sig)
   return got.length === want.length && timingSafeEqual(got, want) ? Number(id) : null
 }
 

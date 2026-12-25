@@ -8,8 +8,9 @@ import { getBrief } from '@/lib/brief'
 import { answer, type Answer } from '@/lib/chat'
 import { handleInbound } from '@/lib/ingest'
 import { commitImport, parseTable, previewRows, smartMapping, type Mapping, type Preview } from '@/lib/importer'
-import { adjustStock, audit, OpError, recordPayment, recordSale, reminderFor, transferStock, undoSale, type SaleInput } from '@/lib/ops'
-import { seed } from '@/lib/seed'
+import { adjustStock, audit, OpError, recordPayment, recordSale, reminderFor, undoSale, type SaleInput } from '@/lib/ops'
+import { receiveTransfer, requestTransfer, sendTransfer } from '@/lib/transfers'
+import { demoOn, isDemo, seed } from '@/lib/seed'
 import { getScope, getUser, isFamily, userById } from '@/lib/session'
 import { sendText, waEnabled } from '@/lib/whatsapp'
 import * as Books from '@/lib/books'
@@ -38,7 +39,8 @@ export async function getLang(): Promise<Lang> {
   return c === 'hi' || c === 'en' ? c : (await getUser()).lang
 }
 
-const COOKIE = { httpOnly: true, sameSite: 'lax' as const, path: '/', maxAge: 60 * 60 * 24 * 30 }
+// A live server is only reached over https; the demo also runs on plain http://<laptop IP>.
+const COOKIE = { httpOnly: true, secure: !demoOn(), sameSite: 'lax' as const, path: '/', maxAge: 60 * 60 * 24 * 30 }
 
 /** Pick a person, then their password. Five wrong tries lock that person for a minute. */
 export async function login(_: unknown, form: FormData): Promise<{ error: string } | undefined> {
@@ -96,10 +98,25 @@ export async function addPayment(customerId: number, amount: number, mode: 'cash
 export async function doTransfer(itemId: number, from: number, to: number, qty: number, insightId?: number) {
   const u = await getUser()
   return act(async () => {
-    const r = await transferStock(u, itemId, from, to, qty)
+    const r = await requestTransfer(u, itemId, from, to, qty)
     if (insightId) await run(`UPDATE insights SET status='done' WHERE id=? AND org_id=?`, [insightId, u.org_id])
     return r
-  }, `Stock moved. The branch can sell again.`)
+  }, `Asked. The sending branch has been told; you'll hear when it arrives.`)
+}
+
+export async function markTransferSent(id: number) {
+  const u = await getUser()
+  return act(() => sendTransfer(u, id).then(() => null), 'Marked as sent. The other branch has been told.')
+}
+
+export async function markTransferReceived(id: number) {
+  const u = await getUser()
+  return act(() => receiveTransfer(u, id).then(() => null), 'Received. The stock is in your branch now.')
+}
+
+export async function readNotifications() {
+  const u = await getUser()
+  await run('UPDATE notifications SET read=1 WHERE user_id=? AND read=0', [u.id])
 }
 
 export async function doAdjust(itemId: number, branchId: number, qty: number, reason: string) {
@@ -200,7 +217,7 @@ export async function confirmImport(branchId: number, rows: Preview[]) {
 // shortcut: the demo reset rebuilds the whole database, so businesses set up on a demo server go too (the button says so).
 export async function resetDemo() {
   const u = await getUser()
-  if (u.role !== 'owner' || u.org_id !== 1) return
+  if (u.role !== 'owner' || !isDemo(u.org_id)) return
   await seed()
   ;(await cookies()).delete('pedhi_branch')
   redirect('/')
@@ -371,27 +388,39 @@ export async function setBankDate(lineId: number, date: string | null) {
     return null
   })
 }
-/** Replaces all data with a backup file. Owner only; the screen asks twice before calling this. */
+/** Replaces this business's data with a backup file. Owner only; the screen asks twice before calling this. */
 export async function restoreBackup(text: string) {
   const u = await getUser()
   if (u.role !== 'owner') return { ok: false as const, error: 'Only the owner can restore a backup.' }
-  let data: any
-  try { data = JSON.parse(text) } catch { return { ok: false as const, error: 'That file is not a Pedhi backup.' } }
-  const { TABLES, SCHEMA } = await import('@/lib/schema')
-  if (data?.app !== 'pedhi' || typeof data.tables !== 'object') return { ok: false as const, error: 'That file is not a Pedhi backup.' }
-  const names = Object.keys(data.tables)
-  if (names.some((n) => !TABLES.includes(n) || !Array.isArray(data.tables[n]))) return { ok: false as const, error: 'The backup has tables this version does not know.' }
-  if (!data.tables.orgs?.length || !data.tables.users?.some((x: any) => x.role === 'owner')) return { ok: false as const, error: 'The backup has no business or owner in it.' }
-  const { db, tx } = await import('@/lib/db')
-  await db.executeMultiple(TABLES.map((t) => `DROP TABLE IF EXISTS ${t};`).join('\n') + SCHEMA)
-  await tx(async (t) => {
-    for (const n of names) for (const row of data.tables[n] as Record<string, unknown>[]) {
-      const cols = Object.keys(row).filter((c) => /^[a-z_]+$/.test(c))
-      if (cols.length) await t.execute({ sql: `INSERT INTO ${n} (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`, args: cols.map((c) => row[c] as any) })
-    }
-  })
+  const { restoreBusiness } = await import('@/lib/backup')
+  const r = await act(() => restoreBusiness(u.org_id, text))
+  if (!r.ok) return r
   ;(await cookies()).delete('pedhi_branch')
   redirect('/')
+}
+
+export async function saveItem(itemId: number, i: Books.ItemEdit) {
+  const u = await getUser()
+  return act(() => Books.editItem(u, itemId, i), 'Saved. New bills use these prices.')
+}
+
+export async function saveBusiness(d: { gstin: string; upi: string }) {
+  const u = await getUser()
+  return act(() => Books.setBusinessDetails(u, d), 'Saved.')
+}
+
+/** Someone who left: no password means no sign-in, and no number means no WhatsApp. Their old bills keep their name. */
+export async function removePerson(userId: number) {
+  const u = await getUser()
+  return act(async () => {
+    if (!isFamily(u)) throw new OpError('Only the family can remove people.')
+    const p = await userById(userId)
+    if (!p || p.org_id !== u.org_id) throw new OpError('Person not found.')
+    if (p.id === u.id || p.role === 'owner') throw new OpError('The owner’s login, and your own, can’t be removed.')
+    await run('UPDATE users SET pass_hash=NULL, phone=NULL WHERE id=?', [userId])
+    await audit(u, u.org_id, 'person', `Removed ${p.name}`)
+    return null
+  }, 'Removed. They are signed out everywhere.')
 }
 
 // Meta sends numbers as digits with the country code (919822012345), so store them that way.
@@ -420,6 +449,7 @@ export async function setPassword(userId: number, password: string) {
     const p = await userById(userId)
     if (!p || p.org_id !== u.org_id) throw new OpError('Person not found.')
     await run('UPDATE users SET pass_hash=? WHERE id=?', [hashPassword(password), userId])
+    if (userId === u.id) (await cookies()).set('pedhi_uid', await signSession(u.id), COOKIE) // everyone else signed in as them is out
     await audit(u, u.org_id, 'password', `Changed the password for ${p.name}`)
     return null
   }, 'Password changed.')

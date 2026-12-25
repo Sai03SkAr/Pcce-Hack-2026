@@ -31,8 +31,8 @@ export default async function Invoice({ params }: PageProps<'/sales/[id]'>) {
       </div>
       <article className="card p-4 sm:p-9 print:border-0 print:shadow-none">
         <header className="flex flex-wrap items-start gap-4 border-b border-line pb-5">
-          <div><h1 className="display text-[26px] font-semibold">{s.org}</h1><p className="text-[13px] text-muted">{s.branch} branch · {s.ostate} · GSTIN {s.ogstin}</p></div>
-          <div className="ml-auto text-right"><div className="eyebrow">Tax invoice</div><div className="num text-[18px] font-semibold">{s.invoice_no}</div><div className="text-[13px] text-muted">{fmtDayLong(s.day)} · {s.ts.slice(11, 16)}</div></div>
+          <div><h1 className="display text-[26px] font-semibold">{s.org}</h1><p className="text-[13px] text-muted">{s.branch} branch · {s.ostate}{s.ogstin ? ` · GSTIN ${s.ogstin}` : ''}</p></div>
+          <div className="ml-auto text-right"><div className="eyebrow">{s.ogstin ? 'Tax invoice' : 'Bill'}</div><div className="num text-[18px] font-semibold">{s.invoice_no}</div><div className="text-[13px] text-muted">{fmtDayLong(s.day)} · {s.ts.slice(11, 16)}</div></div>
         </header>
         <div className="flex flex-wrap gap-6 py-4 text-[13.5px]">
           <div><div className="eyebrow">Billed to</div><div className="mt-1 font-semibold">{s.customer ?? 'Walk-in customer'}</div>{s.cphone && <div className="text-muted num">+{s.cphone}</div>}{s.cgstin && <div className="num text-ink-2">GSTIN {s.cgstin} · {s.cstate}</div>}</div>
@@ -61,7 +61,7 @@ export default async function Invoice({ params }: PageProps<'/sales/[id]'>) {
             {returns.map((r, i) => <div key={i} className="num">{fmtDay(r.day)} · {r.number} · {inr(r.total)} · {r.refund === 'account' ? 'credited to account' : `refunded ${r.refund.toUpperCase()}`}{r.note ? ` · ${r.note}` : ''}</div>)}
           </div>
         )}
-        <p className="mt-8 text-[12px] text-muted">Prices include GST. {s.mode === 'credit' ? `Pay by UPI to ${s.upi_id}.` : 'Thank you for your business.'}</p>
+        <p className="mt-8 text-[12px] text-muted">Prices include GST. {s.mode === 'credit' && s.upi_id ? `Pay by UPI to ${s.upi_id}.` : 'Thank you for your business.'}</p>
       </article>
     </div>
   )

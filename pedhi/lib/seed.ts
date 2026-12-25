@@ -1,6 +1,7 @@
 import type { Transaction } from '@libsql/client'
 import { db, q, run, tx } from './db'
 import { hashPassword } from './auth'
+import { ensureChart } from './books'
 import { SCHEMA, TABLES } from './schema'
 import { addDays, nowTs, today, weekday } from './format'
 import { seedBooks } from './seedBooks'
@@ -18,10 +19,10 @@ function rng(seed: number) {
 // [name, aliases, category, unit, hsn, gst%, cost, price, how often it sells, typical qty per line]
 type Spec = [string, string, string, string, string, number, number, number, number, number]
 export const ITEMS: Spec[] = [
-  ['ACC Cement 53 Grade 50kg', 'acc cement,acc,cement,bori', 'Cement', 'bag', '2523', 28, 372, 410, 14, 12],
-  ['UltraTech Cement PPC 50kg', 'ultratech cement,ultratech,ultra tech', 'Cement', 'bag', '2523', 28, 365, 400, 9, 10],
-  ['Ambuja Cement 50kg', 'ambuja cement,ambuja', 'Cement', 'bag', '2523', 28, 360, 395, 5, 10],
-  ['Birla White Cement 5kg', 'white cement,birla white', 'Cement', 'bag', '2523', 28, 165, 195, 2, 3],
+  ['ACC Cement 53 Grade 50kg', 'acc cement,acc,cement,bori', 'Cement', 'bag', '2523', 18, 372, 410, 14, 12],
+  ['UltraTech Cement PPC 50kg', 'ultratech cement,ultratech,ultra tech', 'Cement', 'bag', '2523', 18, 365, 400, 9, 10],
+  ['Ambuja Cement 50kg', 'ambuja cement,ambuja', 'Cement', 'bag', '2523', 18, 360, 395, 5, 10],
+  ['Birla White Cement 5kg', 'white cement,birla white', 'Cement', 'bag', '2523', 18, 165, 195, 2, 3],
   ['Tata Tiscon TMT 12mm', 'tmt 12mm,tiscon 12mm,sariya 12mm,12mm rod,12mm', 'Steel', 'rod', '7214', 18, 720, 790, 5, 10],
   ['Tata Tiscon TMT 8mm', 'tmt 8mm,tiscon 8mm,sariya 8mm,8mm rod,8mm', 'Steel', 'rod', '7214', 18, 325, 360, 5, 12],
   ['JSW Neosteel TMT 10mm', 'tmt 10mm,jsw 10mm,sariya 10mm,10mm rod,10mm', 'Steel', 'rod', '7214', 18, 505, 555, 4, 10],
@@ -82,7 +83,7 @@ export const demoPassword = (name: string) => name.replace(/^CA /, '').split(' '
 // [id, branch, name, role, title, phone, lang]
 const USERS: [number, number | null, string, string, string, string, string][] = [
   [1, null, 'Suresh Naik', 'owner', 'Owner · founder, 1989', '919322106240', 'hi'], // the demo phone for real WhatsApp
-  [2, null, 'Anita Naik', 'family', 'Daughter · finance', '919822000002', 'en'],
+  [2, null, 'Anita Naik', 'family', 'Daughter · finance', '919322957320', 'en'],
   [3, 2, 'Rohan Naik', 'manager', 'Son · runs Mapusa', '919822000003', 'en'],
   [4, 3, 'Raju Gawde', 'staff', 'Counter staff · Ponda', '919822000004', 'hi'],
   [5, 3, 'Santosh Parab', 'staff', 'Evening counter · Ponda', '919822000005', 'hi'],
@@ -136,6 +137,7 @@ async function bulk(t: Transaction, table: string, cols: string[], rows: any[][]
 }
 
 export async function seed() {
+  if (!demoOn()) throw new Error('Refusing to load demo data: it replaces every business in the database (PEDHI_DEMO=off).')
   const r = rng(20261113)
   const T = today()
   const N = 90
@@ -292,16 +294,25 @@ export async function seed() {
   return { sales: sales.length, lines: lines.length, payments: payments.length, ...books }
 }
 
+/** PEDHI_DEMO=off is for a live server: no Naik Traders, no demo passwords, no reset button. */
+export const demoOn = () => process.env.PEDHI_DEMO !== 'off'
+export const isDemo = (orgId: number) => demoOn() && orgId === 1
+
 // First request on an empty database seeds it, so `npm run dev` needs no setup step.
 const g = globalThis as unknown as { __pedhiReady?: Promise<void> }
 export const ready = () =>
   (g.__pedhiReady ??= (async () => {
     const t = await q(`SELECT 1 FROM sqlite_master WHERE type='table' AND name='orgs'`)
-    if (!t.length || !(await q('SELECT 1 FROM orgs LIMIT 1')).length) return void await seed()
+    if (!t.length || !(await q('SELECT 1 FROM orgs LIMIT 1')).length) return void await (demoOn() ? seed() : db.executeMultiple(SCHEMA))
     // databases made before expiry dates and WhatsApp approvals existed
     await db.execute('ALTER TABLE purchase_items ADD COLUMN expiry TEXT').catch(() => {})
     await db.execute('ALTER TABLE orgs ADD COLUMN kind TEXT').catch(() => {})
     await db.execute('CREATE TABLE IF NOT EXISTS pending (user_id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL, action TEXT NOT NULL, ts TEXT NOT NULL)')
+    await db.execute('CREATE TABLE IF NOT EXISTS wa_seen (sid TEXT PRIMARY KEY, ts TEXT NOT NULL)')
+    await db.execute('CREATE TABLE IF NOT EXISTS transfers (id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL, item_id INTEGER NOT NULL, from_branch INTEGER NOT NULL, to_branch INTEGER NOT NULL, qty INTEGER NOT NULL, status TEXT NOT NULL, requested_by INTEGER NOT NULL, sent_by INTEGER, received_by INTEGER, ts_requested TEXT NOT NULL, ts_sent TEXT, ts_received TEXT)')
+    await db.execute('CREATE TABLE IF NOT EXISTS notifications (id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL, user_id INTEGER NOT NULL, ts TEXT NOT NULL, text TEXT NOT NULL, href TEXT NOT NULL, read INTEGER NOT NULL DEFAULT 0)')
+    // businesses made before the 40% GST rate existed need its ledgers
+    for (const o of await q<{ id: number }>(`SELECT id FROM orgs WHERE id NOT IN (SELECT org_id FROM ledgers WHERE name='Sales @40%')`)) await ensureChart(o.id)
     // databases made before sign-in passwords: give every person their demo password
     if (await db.execute('ALTER TABLE users ADD COLUMN pass_hash TEXT').then(() => true, () => false))
       for (const u of await q<{ id: number; name: string }>('SELECT id, name FROM users')) await run('UPDATE users SET pass_hash=? WHERE id=?', [hashPassword(demoPassword(u.name)), u.id])
