@@ -19,8 +19,9 @@ export const allUsers = () => q<User>(`${USER_SQL} WHERE u.pass_hash IS NOT NULL
 
 /** The signed-in person, from the signed cookie set after their password was checked. */
 export async function getUser(): Promise<User> {
+  const cookie = (await cookies()).get('pedhi_uid')?.value // first: it tells Next this page is per-visitor, so a build never reaches the database
   await ready()
-  const id = await readSession((await cookies()).get('pedhi_uid')?.value)
+  const id = await readSession(cookie)
   const u = id ? await userById(id) : undefined
   if (!u) redirect('/login')
   return u

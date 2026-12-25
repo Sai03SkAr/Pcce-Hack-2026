@@ -5,7 +5,7 @@ ROOT=/opt/pedhi
 cd "$ROOT"
 pedhi-backup
 old=$(git rev-parse HEAD)
-build() { (cd "$ROOT/pedhi" && npm ci --no-audit --no-fund --loglevel=error && npm run build >/tmp/pedhi-build.log 2>&1 && chown -R pedhi:pedhi .next); }
+build() { (cd "$ROOT/pedhi" && npm ci --no-audit --no-fund --no-update-notifier --loglevel=error && npm run build >/tmp/pedhi-build.log 2>&1 && chown -R pedhi:pedhi .next); }
 up() { systemctl restart pedhi; for _ in $(seq 60); do curl -fs -o /dev/null http://127.0.0.1:3100/login && return 0; sleep 1; done; return 1; }
 git pull -q --ff-only
 [ "$(git rev-parse HEAD)" = "$old" ] && { echo "Already up to date."; exit 0; }

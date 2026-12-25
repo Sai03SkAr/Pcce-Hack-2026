@@ -45,7 +45,7 @@ fi
 
 say "Building Pedhi (this takes the longest)"
 cd "$APP"
-npm ci --no-audit --no-fund --loglevel=error
+npm ci --no-audit --no-fund --no-update-notifier --loglevel=error
 npm run build >/tmp/pedhi-build.log 2>&1 || { tail -30 /tmp/pedhi-build.log; exit 1; }
 chown -R pedhi:pedhi .next
 
